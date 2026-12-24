@@ -13,7 +13,7 @@
 <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
     <div>
         <h1 class="text-[clamp(1.5rem,_3vw,_2rem)]">Utilisateurs</h1>
-        <p class="text-sm mt-1 text-warm-500">{{ users.paginator.count }} utilisateur{{ users.paginator.count|pluralize }}</p>
+        <p class="text-sm mt-1 text-warm-500">{{ page_obj.paginator.count }} utilisateur{{ page_obj.paginator.count|pluralize }}</p>
     </div>
     <a href="{% url 'administration:user_create' %}" class="btn-primary text-sm">+ Nouvel utilisateur</a>
 </div>
@@ -183,25 +183,6 @@
     </div>
     {% endif %}
 </div>
-
-{# ── Pagination ── #}
-{% if users.has_other_pages %}
-<nav class="flex justify-center mt-8 gap-1">
-    {% if users.has_previous %}
-    <a href="?page={{ users.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if current_role %}&role={{ current_role|urlencode }}{% endif %}{% if current_statut %}&statut={{ current_statut }}{% endif %}{% if current_connexion %}&connexion={{ current_connexion }}{% endif %}"
-       class="px-3 py-1.5 rounded text-sm font-medium text-navy-600 bg-warm-100">‹</a>
-    {% endif %}
-    {% for num in users.paginator.page_range %}
-    <a href="?page={{ num }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if current_role %}&role={{ current_role|urlencode }}{% endif %}{% if current_statut %}&statut={{ current_statut }}{% endif %}{% if current_connexion %}&connexion={{ current_connexion }}{% endif %}"
-       class="px-3 py-1.5 rounded text-sm font-medium {% if users.number == num %}text-white{% endif %}"
-       data-pagination-state="{% if users.number == num %}current{% else %}available{% endif %}">{{ num }}</a>
-    {% endfor %}
-    {% if users.has_next %}
-    <a href="?page={{ users.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if current_role %}&role={{ current_role|urlencode }}{% endif %}{% if current_statut %}&statut={{ current_statut }}{% endif %}{% if current_connexion %}&connexion={{ current_connexion }}{% endif %}"
-       class="px-3 py-1.5 rounded text-sm font-medium text-navy-600 bg-warm-100">›</a>
-    {% endif %}
-</nav>
-{% endif %}
 
 {% include "partials/pagination.html" %}
 {% endblock %}

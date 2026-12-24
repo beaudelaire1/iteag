@@ -9,11 +9,9 @@
   "10027": ["^/static/admin/js/vendor/jquery/"],
   "10031": [
     "^/admissions/candidature/$",
-    "^/admin/login/",
     "^/bibliotheque/",
     "^/connexion/$",
     "^/contact/",
-    "^/django-admin/login/",
     "^/e-learning/"
   ],
   "10049": ["^/"],
@@ -22,7 +20,7 @@
   "10098": ["^/static/"],
   "10109": ["^/"],
   "10110": ["^/static/js/htmx\\.min\\..*\\.js"],
-  "10111": ["^/admin/login/", "^/connexion/", "^/django-admin/login/"],
+  "10111": ["^/connexion/"],
   "10112": ["^/"],
   "90003": [
     "^/admissions/candidature/",

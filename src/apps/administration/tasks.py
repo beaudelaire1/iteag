@@ -1,7 +1,6 @@
 """Relances groupées des premières connexions : la cadence SMTP reste centrale."""
-import logging
 
-from celery import shared_task
+import logging
 
 from apps.accounts.models import User
 from apps.administration.services.comptes import (
@@ -9,6 +8,7 @@ from apps.administration.services.comptes import (
     renvoyer_invitation_utilisateur,
 )
 from apps.core.services.audit import journaliser
+from celery import shared_task
 
 logger = logging.getLogger(__name__)
 

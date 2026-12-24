@@ -57,38 +57,18 @@ class MembreDuPersonnel:
     fiche_professeur: str = ""
 
 
-PERSONNEL_ITEAG = (
-    MembreDuPersonnel(
-        "viviane.foucan",
-        "Viviane",
-        "Foucan",
-        User.Role.SECRETARIAT,
-        courriel="secretariat.iteag@gmail.com",
-    ),
-    # Directeur pédagogique, mais c'est comme professeur qu'il utilise la
-    # plateforme : ses cours, ses copies, ses notes.
-    MembreDuPersonnel(
-        "alain.nisus",
-        "Alain",
-        "Nisus",
-        User.Role.ENSEIGNANT,
-        courriel="anisus971@gmail.com",
-        fiche_professeur="alain-nisus",
-    ),
-    # Comptabilité et administration. Adresse connue après l'ouverture des
-    # autres comptes : la migration accounts 0007 la renseigne et l'invite.
-    MembreDuPersonnel(
-        "patricia.alphonse",
-        "Patricia",
-        "Alphonse",
-        User.Role.ADMIN,
-        courriel="patricia.alphonse-dernault@orange.fr",
-    ),
-)
+def personnel_declare() -> tuple[MembreDuPersonnel, ...]:
+    """Les personnes à qui ouvrir un compte, lues dans `ITEAG_PERSONNEL`.
+
+    Le dépôt est public : aucun nom, identifiant ni adresse personnelle n'y
+    figure. Le format est décrit dans docs/exploitation/notifications.md.
+    """
+    return tuple(MembreDuPersonnel(**fiche) for fiche in settings.ITEAG_PERSONNEL)
 
 
-def installer_personnel_iteag(membres=PERSONNEL_ITEAG) -> dict[str, list[str]]:
+def installer_personnel_iteag(membres=None) -> dict[str, list[str]]:
     """Referme les comptes de démonstration, puis ouvre ceux du personnel."""
+    membres = personnel_declare() if membres is None else membres
     neutralises = neutraliser_comptes_de_demonstration()
     ouverts, invites = [], []
     for membre in membres:
@@ -198,13 +178,14 @@ def inviter(compte: User, *, renvoi: bool = False) -> bool:
     )
 
 
-def renvoyer_invitations_illustrees(membres=PERSONNEL_ITEAG) -> list[str]:
+def renvoyer_invitations_illustrees(membres=None) -> list[str]:
     """Renvoie l'invitation illustrée aux comptes à second facteur jamais connectés.
 
     Un compte qui s'est déjà connecté a franchi l'étape : lui renvoyer un lien
     ne ferait que l'inquiéter. Un compte sans second facteur n'a rien à
     apprendre des nouvelles illustrations.
     """
+    membres = personnel_declare() if membres is None else membres
     renvoyes = []
     for membre in membres:
         compte = User.objects.filter(username=membre.identifiant, is_active=True).first()
@@ -215,21 +196,6 @@ def renvoyer_invitations_illustrees(membres=PERSONNEL_ITEAG) -> list[str]:
         if inviter(compte, renvoi=True):
             renvoyes.append(compte.username)
     return renvoyes
-
-
-def renvoyer_invitation(identifiant: str, membres=PERSONNEL_ITEAG) -> bool:
-    """Renvoie l'invitation à un seul membre du personnel, qu'il se soit connecté ou non.
-
-    Pour qui n'arrive plus à entrer : le lien remplace le précédent. Un compte
-    encore dans son état de démonstration est d'abord repris, ce qui l'invite.
-    """
-    membre = next(m for m in membres if m.identifiant == identifiant)
-    compte, invitation = ouvrir_compte(membre)
-    if invitation:
-        return True
-    if compte is None or not compte.is_active or not compte.email:
-        return False
-    return inviter(compte, renvoi=True)
 
 
 def _a_reprendre(compte: User) -> bool:

@@ -1,4 +1,5 @@
 """Envoi groupé contrôlé des invitations pour les comptes jamais connectés."""
+
 from unittest.mock import patch
 
 import pytest
@@ -95,7 +96,7 @@ def test_relance_respecte_tous_les_filtres_et_toutes_les_pages(client, personnel
     url = reverse("administration:utilisateurs")
     filtres = {"role": User.Role.ETUDIANT, "q": "cible_massive", "connexion": "jamais"}
     reponse = client.get(url, filtres)
-    assert reponse.context["users"].paginator.num_pages == 2
+    assert reponse.context["page_obj"].paginator.num_pages == 2
     assert reponse.context["nombre_relances"] == 33
     reponse = client.post(reverse("administration:user_relance_group"), filtres)
     assert reponse.status_code == 302

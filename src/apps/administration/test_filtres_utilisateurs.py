@@ -1,4 +1,5 @@
 """Filtres combinables de la liste des comptes utilisateurs."""
+
 from datetime import timedelta
 
 import pytest
@@ -68,9 +69,7 @@ def test_filtres_combinables(client, comptes_filtres, filtres, attendus):
         filtres.get("statut") if filtres.get("statut") in ("actif", "inactif") else ""
     )
     assert reponse.context["current_connexion"] == (
-        filtres.get("connexion")
-        if filtres.get("connexion") in ("jamais", "deja", "7j", "30j", "plus_30j")
-        else ""
+        filtres.get("connexion") if filtres.get("connexion") in ("jamais", "deja", "7j", "30j", "plus_30j") else ""
     )
 
 
@@ -95,8 +94,9 @@ def test_la_pagination_conserve_tous_les_filtres(client, comptes_filtres):
     }
     reponse = client.get(url, params)
     assert reponse.status_code == 200
-    assert reponse.context["users"].paginator.count == 35
+    assert reponse.context["page_obj"].paginator.count == 35
     html = reponse.content.decode()
+    assert "35 utilisateurs" in html
     assert "page=2" in html
     for parametre in ("q=pagination_cible", "role=etudiant", "statut=inactif", "connexion=jamais"):
         assert parametre in html

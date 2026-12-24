@@ -80,7 +80,9 @@ def test_le_changement_d_adresse_electronique_previent_aussi_l_ancienne(
     client.force_login(utilisateur)
 
     with django_capture_on_commit_callbacks(execute=True):
-        client.post(reverse("accounts:profil"), _coordonnees(email="pirate@ailleurs.test"))
+        client.post(
+            reverse("accounts:profil"), _coordonnees(email="pirate@ailleurs.test", mot_de_passe_actuel=MOT_DE_PASSE)
+        )
 
     destinataires = {adresse for message in mail.outbox for adresse in message.to}
     assert destinataires == {"titulaire@example.org", "pirate@ailleurs.test"}

@@ -34,7 +34,7 @@ def secretaire(db):
         username="secretaire_confort",
         email="secretaire.confort@example.org",
         password=MOT_DE_PASSE,
-        first_name="Viviane",
+        first_name="Claire",
         role=User.Role.SECRETARIAT,
     )
 

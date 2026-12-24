@@ -20,13 +20,18 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from celery.schedules import crontab
 from django.conf import settings
 from django.utils import timezone
+from wagtail.contrib.forms.models import FormSubmission
+from wagtail.models import Page
 
 from apps.core.models import JournalAudit
 from apps.core.tasks import purger_journal_audit
 from apps.elearning.models import JournalAccesVideo
 from apps.elearning.tasks import purger_journal_acces
+from apps.website.models import ContactPage, HomePage
+from apps.website.tasks import purger_messages_contact
 
 DOCS = Path(__file__).resolve().parents[3] / "docs"
 REGISTRE = DOCS / "conformite" / "registre_traitements.md"
@@ -50,6 +55,19 @@ class TestLesDocumentsAnnoncentLaDureeAppliquee:
         registre = _lire(REGISTRE)
         assert f"{settings.RETENTION_JOURNAL_AUDIT_JOURS} jours" in registre
         assert f"**{settings.RETENTION_JOURNAL_ACCES_VIDEO_JOURS} jours**" in registre
+
+    def test_les_candidatures_et_les_messages_sont_annonces_partout(self):
+        ans = settings.RETENTION_CANDIDATURES_REFUSEES_JOURS // 365
+        mois = round(settings.RETENTION_MESSAGES_CONTACT_JOURS / 365 * 12)
+        page = _lire(DOCS.parent / "src" / "templates" / "website" / "politique_donnees.html")
+
+        registre, politique = _lire(REGISTRE), _lire(POLITIQUE)
+        assert f"**{ans} ans — {settings.RETENTION_CANDIDATURES_REFUSEES_JOURS} jours**" in registre
+        assert f"**{mois} mois — {settings.RETENTION_MESSAGES_CONTACT_JOURS} jours**" in registre
+        assert f"candidatures refusées : {ans} ans" in politique
+        assert f"messages de contact : {mois} mois" in politique
+        assert f"au maximum {ans} ans après la décision définitive" in page
+        assert f"Messages de contact :</strong> {mois} mois" in page
 
     def test_le_journal_d_audit_est_annonce_en_mois_partout(self):
         """
@@ -128,6 +146,18 @@ class TestLesTachesAppliquentLaDureeAnnoncee:
         assert JournalAccesVideo.objects.filter(pk=ancien.pk).exists() is False
         assert JournalAccesVideo.objects.filter(pk=recent.pk).exists() is True
 
+    def test_les_messages_de_contact_sont_purges_au_seuil_et_pas_avant(self):
+        jours = settings.RETENTION_MESSAGES_CONTACT_JOURS
+        accueil = Page.get_first_root_node().add_child(instance=HomePage(title="Accueil", slug="accueil-purge"))
+        contact = accueil.add_child(instance=ContactPage(title="Contact", slug="contact-purge"))
+        ancien, recent = [FormSubmission.objects.create(page=contact, form_data={}) for _ in range(2)]
+        FormSubmission.objects.filter(pk=ancien.pk).update(submit_time=timezone.now() - timedelta(days=jours + 1))
+        FormSubmission.objects.filter(pk=recent.pk).update(submit_time=timezone.now() - timedelta(days=jours - 1))
+
+        assert purger_messages_contact() == 1
+
+        assert list(FormSubmission.objects.values_list("pk", flat=True)) == [recent.pk]
+
 
 # ══════════════════════════════════════════════
 # Les purges sont réellement planifiées
@@ -142,11 +172,22 @@ class TestLesPurgesSontPlanifiees:
         [
             "core.purger_journal_audit",
             "elearning.purger_journal_acces",
+            "admissions.purger_candidatures_refusees",
+            "website.purger_messages_contact",
         ],
     )
     def test_la_tache_figure_au_planificateur(self, tache):
         planifiees = {entree["task"] for entree in settings.CELERY_BEAT_SCHEDULE.values()}
         assert tache in planifiees
+
+    def test_une_purge_ne_depend_pas_d_un_intervalle(self):
+        """
+        Beat oublie ses passages à chaque déploiement : un « tous les 30 jours »
+        n'aboutit que si personne ne déploie pendant un mois.
+        """
+        for entree in settings.CELERY_BEAT_SCHEDULE.values():
+            if "purger" in entree["task"]:
+                assert isinstance(entree["schedule"], crontab), entree["task"]
 
     def test_le_runbook_documente_chaque_tache_planifiee(self):
         """
@@ -165,6 +206,8 @@ class TestLesPurgesSontPlanifiees:
     [
         ("core", "purger_journal_audit"),
         ("elearning", "purger_journal_acces"),
+        ("admissions", "purger_candidatures_refusees"),
+        ("website", "purger_messages_contact"),
     ],
 )
 def test_aucune_duree_arbitree_n_est_figee_dans_une_signature(module, fonction):

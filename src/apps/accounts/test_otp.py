@@ -104,6 +104,10 @@ class TestRegleDuSecondFacteur:
     def test_exige_pour_un_superutilisateur(self, admin_user):
         assert deux_facteurs_requis(admin_user) is True
 
+    def test_exige_pour_un_enseignant(self, db):
+        enseignant = User.objects.create_user(username="prof2fa", password="motdepasse-long-12", role="enseignant")
+        assert deux_facteurs_requis(enseignant) is True
+
     def test_non_exige_pour_un_etudiant(self, etudiant):
         assert deux_facteurs_requis(etudiant) is False
 

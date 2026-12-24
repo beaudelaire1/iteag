@@ -37,6 +37,7 @@ from apps.core.mixins import (
     StaffOrTeacherRoleRequiredMixin,
     StaffRoleRequiredMixin,
 )
+from apps.core.redirections import page_precedente
 from apps.core.services.audit import journaliser
 from apps.core.services.pdf import contexte_marque, rendre_pdf
 from apps.formations.models import Cours, Discipline, Parcours, Professeur, Tarif
@@ -1398,13 +1399,17 @@ class BulkCandidatureStatusView(StaffRoleRequiredMixin, View):
 
 
 class EmargementPDFView(StaffOrTeacherRoleRequiredMixin, View):
-    """Génère la feuille d'émargement officielle au format PDF pour un cours de session."""
+    """Génère la feuille d'émargement officielle au format PDF pour un cours de session.
+
+    Elle porte les noms et adresses des inscrits : un enseignant n'ouvre que
+    celles de ses propres cours, comme pour l'assiduité.
+    """
 
     def get(self, request, pk):
-        cours_session = get_object_or_404(
-            CoursDeSession.objects.select_related("cours", "session", "enseignant"),
-            pk=pk,
-        )
+        offres = CoursDeSession.objects.select_related("cours", "session", "enseignant")
+        if request.user.role == User.Role.ENSEIGNANT and not request.user.is_superuser:
+            offres = offres.filter(enseignant__user=request.user)
+        cours_session = get_object_or_404(offres, pk=pk)
         demandes_validees = (
             cours_session.demandes_inscription.filter(statut=DemandeInscriptionCours.Statut.CONFIRMEE)
             .select_related("etudiant__utilisateur")
@@ -1424,7 +1429,7 @@ class EmargementPDFView(StaffOrTeacherRoleRequiredMixin, View):
         except Exception as erreur:
             logger.exception("Échec de la génération du PDF d'émargement pour le cours_session %s", pk)
             messages.error(request, f"La génération du PDF a échoué : {erreur}")
-            return redirect(request.META.get("HTTP_REFERER") or reverse_lazy("administration:dashboard"))
+            return redirect(page_precedente(request, "administration:dashboard"))
 
         filename = f"emargement-{slugify(cours_session.cours.titre)}-{cours_session.pk}.pdf"
         response = HttpResponse(pdf_bytes, content_type="application/pdf")

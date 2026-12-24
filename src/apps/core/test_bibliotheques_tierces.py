@@ -99,7 +99,12 @@ def test_chaque_bibliotheque_produite_est_verifiee_a_la_construction(dockerfile)
 
     Chaque ajout doit posséder son propre contrôle de construction.
     """
-    non_verifiees = [cible for cible in sorted(cibles_du_script()) if f"test -s {cible}" not in dockerfile]
-    assert not non_verifiees, "Fichiers produits sans contrôle « test -s » à la construction :\n  " + "\n  ".join(
+    non_verifiees = [
+        cible
+        for cible in sorted(cibles_du_script())
+        # « -s » pour un fichier, « -d » pour un dossier copié en entier.
+        if f"test -{'s' if Path(cible).suffix else 'd'} {cible}" not in dockerfile
+    ]
+    assert not non_verifiees, "Ressources produites sans contrôle « test » à la construction :\n  " + "\n  ".join(
         non_verifiees
     )

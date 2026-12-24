@@ -8,6 +8,7 @@ from django.views import View
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
 from apps.core.mixins import AdminRoleRequiredMixin, StaffRoleRequiredMixin
+from apps.core.redirections import page_precedente
 from apps.formations.models import Discipline
 from apps.library.formulaires import EmpruntForm, NoticeForm
 
@@ -239,7 +240,7 @@ class NoticeDisponibiliteView(StaffRoleRequiredMixin, View):
         notice.save(update_fields=["disponible", "updated_at"])
         etat = "de retour en rayon" if notice.disponible else "sortie du fonds"
         messages.success(request, f"« {notice.titre} » {etat}.")
-        return redirect(request.META.get("HTTP_REFERER") or reverse("library:gestion"))
+        return redirect(page_precedente(request, "library:gestion"))
 
 
 class NoticeDeleteView(AdminRoleRequiredMixin, DeleteView):
@@ -305,10 +306,7 @@ class AnnulerReservationView(LoginRequiredMixin, View):
         else:
             messages.success(request, f"Votre réservation pour « {notice.titre} » a été annulée.")
 
-        referer = request.META.get("HTTP_REFERER")
-        if referer:
-            return redirect(referer)
-        return redirect("library:catalogue")
+        return redirect(page_precedente(request, "library:catalogue"))
 
 
 class GestionEmpruntsView(StaffRoleRequiredMixin, ListView):

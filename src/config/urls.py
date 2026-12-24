@@ -62,6 +62,13 @@ urlpatterns = [
         )
         for index, (ancienne_url, nouvelle_url) in enumerate(URLS_PUBLIQUES_HISTORIQUES.items())
     ],
+    # Une seule porte d'entrée. Les formulaires de connexion de Django et de
+    # Wagtail ne connaissent ni Turnstile, ni le journal des connexions : laissés
+    # ouverts, ils permettaient d'essayer des mots de passe, ou de verrouiller le
+    # compte d'un tiers, sans résoudre aucun défi. Déclarés avant les deux
+    # administrations, qui apportent chacune leur propre « login/ ».
+    path("django-admin/login/", RedirectView.as_view(pattern_name="accounts:login", query_string=True)),
+    path("admin/login/", RedirectView.as_view(pattern_name="accounts:login", query_string=True)),
     # Django admin
     path("django-admin/", admin.site.urls),
     # SEO

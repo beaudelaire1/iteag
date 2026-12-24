@@ -1,8 +1,7 @@
 """Ouvre les comptes nominatifs du personnel et referme ceux de démonstration.
 
-Viviane Foucan (secrétariat), Alain Nisus (enseignant) et Patricia Alphonse
-(administration) reçoivent chacun un compte et, quand leur adresse est connue,
-un lien pour choisir leur mot de passe. Tout compte du personnel portant encore
+Chaque personne déclarée dans `ITEAG_PERSONNEL` reçoit un compte et, quand son
+adresse est connue, un lien pour choisir son mot de passe. Tout compte du personnel portant encore
 le mot de passe de démonstration publié dans le dépôt le perd.
 
 La logique vit dans apps/administration/services/personnel.py, où elle est

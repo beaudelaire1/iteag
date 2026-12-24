@@ -193,9 +193,7 @@ class TestEnrollmentDecisionWorkflow:
         """Plus de 30 inscrits n'empêchent pas une nouvelle confirmation."""
         offre = enrollment_context["offre"]
         for rang in range(31):
-            utilisateur = User.objects.create_user(
-                username=f"autre-inscrit-{rang}", role=User.Role.ETUDIANT
-            )
+            utilisateur = User.objects.create_user(username=f"autre-inscrit-{rang}", role=User.Role.ETUDIANT)
             etudiant = ProfilEtudiant.objects.create(
                 utilisateur=utilisateur,
                 parcours=enrollment_context["etudiant"].parcours,

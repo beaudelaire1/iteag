@@ -83,8 +83,22 @@ class IteagLoginView(LoginView):
         return restants if 0 < restants <= 2 else None
 
     def get_success_url(self):
-        cible = tableau_de_bord(self.request.user)
-        return cible or super().get_success_url()
+        accueil = tableau_de_bord(self.request.user)
+        demandee = self.get_redirect_url()  # vide si l'hôte n'est pas le nôtre
+        if demandee.startswith(("/admin/", "/django-admin/")):
+            # Ces administrations n'ont plus de connexion propre : on y ramène
+            # leur visiteur. Mais elles renvoient ici ceux qui n'ont pas le
+            # droit d'y entrer : les y renvoyer à leur tour bouclerait.
+            if self._peut_entrer(demandee):
+                return demandee
+            return accueil or self.get_default_redirect_url()
+        return accueil or super().get_success_url()
+
+    def _peut_entrer(self, administration: str) -> bool:
+        utilisateur = self.request.user
+        if administration.startswith("/django-admin/"):
+            return utilisateur.is_active and utilisateur.is_staff
+        return utilisateur.has_perm("wagtailadmin.access_admin")
 
 
 class IteagLogoutView(LogoutView):

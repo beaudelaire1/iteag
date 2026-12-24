@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 20
     env:
       BASE_URL: https://iteag-preprod.137.74.169.188.sslip.io
+      # Même application, sous l'adresse que portent canonical et sitemap.
+      URL_PUBLIQUE: https://iteag.org
     steps:
       - uses: actions/checkout@v6
 
@@ -35,6 +37,7 @@ jobs:
           set -euo pipefail
           python src/scripts/verifier_preprod_deployee.py \
             --base-url "$BASE_URL" \
+            --url-publique "$URL_PUBLIQUE" \
             --revision "$GITHUB_SHA" \
             --attente 600 \
             --intervalle 15
@@ -179,7 +182,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python - "$BASE_URL" <<'PY'
+          python - "$BASE_URL" "$URL_PUBLIQUE" <<'PY'
           from html.parser import HTMLParser
           import sys
           from urllib.parse import urljoin, urlparse
@@ -187,7 +190,8 @@ jobs:
           from xml.etree import ElementTree
 
           base = sys.argv[1].rstrip("/") + "/"
-          hote_attendu = urlparse(base).netloc
+          publique = sys.argv[2].rstrip("/") + "/"
+          hote_attendu = urlparse(publique).netloc
 
           class Meta(HTMLParser):
               def __init__(self):
@@ -222,7 +226,7 @@ jobs:
               with urlopen(req, timeout=20) as rep:
                   return rep.status, rep.read()
 
-          code, xml = lire(urljoin(base, "sitemap.xml"))
+          code, xml = lire(urljoin(publique, "sitemap.xml"))
           assert code == 200
           racine = ElementTree.fromstring(xml)
           lieux = [elt.text.strip() for elt in racine.iter() if elt.tag.endswith("loc") and elt.text]
@@ -240,6 +244,6 @@ jobs:
               assert meta.title.strip(), f"title absent: {url}"
               assert meta.h1 == 1, f"nombre de H1={meta.h1}: {url}"
               assert meta.description.strip(), f"meta description absente: {url}"
-              assert meta.canonical == url, f"canonical incohérente: {url}: {meta.canonical}"
+              assert meta.canonical == urljoin(publique, path), f"canonical incohérente: {url}: {meta.canonical}"
               print(f"OK meta: {url} | H1={meta.h1} | canonical={meta.canonical}")
           PY

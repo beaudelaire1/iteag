@@ -55,6 +55,16 @@ class ProfilForm(FormulaireModeleITEAG):
     l'administration. Un compte peut corriger son adresse, pas se promouvoir.
     """
 
+    # L'adresse reçoit les liens de réinitialisation : la changer, c'est changer
+    # de propriétaire. Une session laissée ouverte ne doit pas y suffire.
+    mot_de_passe_actuel = forms.CharField(
+        label="Mot de passe actuel",
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
+        help_text="Demandé uniquement si vous changez d'adresse électronique.",
+    )
+
     class Meta:
         model = User
         fields = [
@@ -114,6 +124,17 @@ class ProfilForm(FormulaireModeleITEAG):
         if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
             raise ValidationError("Cette adresse est déjà utilisée par un autre compte.")
         return email
+
+    def clean(self):
+        donnees = super().clean()
+        nouvelle = donnees.get("email")
+        change = nouvelle and nouvelle.casefold() != (self.initial.get("email") or "").strip().casefold()
+        if change and not self.instance.check_password(donnees.get("mot_de_passe_actuel") or ""):
+            self.add_error(
+                "mot_de_passe_actuel",
+                "Pour changer d'adresse électronique, saisissez votre mot de passe actuel.",
+            )
+        return donnees
 
     def clean_photo(self):
         """Un portrait de 12 Mo ferait ramer chaque page où il s'affiche."""

@@ -1,4 +1,5 @@
 """Tests des paiements affectés aux cours et aux ateliers."""
+
 from datetime import date
 from decimal import Decimal
 
@@ -43,10 +44,16 @@ def exemple(db):
 @pytest.mark.django_db
 def test_paiement_affecte_et_activite_non_programmee(exemple):
     agent, profil, session, offres, annonce = exemple
-    form = PaiementForm(data={
-        "etudiant": profil.pk, "montant": "200", "date_paiement": "2032-10-14",
-        "mode": "virement", "statut": "confirme", "cours_session": offres[0].pk,
-    })
+    form = PaiementForm(
+        data={
+            "etudiant": profil.pk,
+            "montant": "200",
+            "date_paiement": "2032-10-14",
+            "mode": "virement",
+            "statut": "confirme",
+            "cours_session": offres[0].pk,
+        }
+    )
     assert form.is_valid(), form.errors
     paiement = form.save()
     assert paiement.session == session
@@ -71,9 +78,13 @@ def test_selection_etudiant_recherchable_dans_le_formulaire_de_paiement(client, 
     assert profil.numero_etudiant in contenu
 
     paiement = Paiement.objects.create(
-        etudiant=profil, session=session, cours_session=offres[0],
-        date_paiement=date(2032, 10, 14), montant=Decimal("200"),
-        mode="virement", statut="confirme",
+        etudiant=profil,
+        session=session,
+        cours_session=offres[0],
+        date_paiement=date(2032, 10, 14),
+        montant=Decimal("200"),
+        mode="virement",
+        statut="confirme",
     )
     modification = client.get(reverse("administration:payment_update", args=[paiement.pk]))
     assert modification.status_code == 200
@@ -86,8 +97,10 @@ def test_recherche_ne_remplace_pas_la_validation_du_choix_etudiant(exemple):
     """Seul l'identifiant d'un étudiant existant est accepté par Django."""
     agent, profil, _, _, _ = exemple
     donnees = {
-        "montant": "200", "date_paiement": "2032-10-14",
-        "mode": "virement", "statut": "confirme",
+        "montant": "200",
+        "date_paiement": "2032-10-14",
+        "mode": "virement",
+        "statut": "confirme",
     }
     valide = PaiementForm(data={**donnees, "etudiant": profil.pk})
     invalide = PaiementForm(data={**donnees, "etudiant": "999999"})
@@ -100,12 +113,18 @@ def test_recherche_ne_remplace_pas_la_validation_du_choix_etudiant(exemple):
 def test_paiement_atelier_non_reutilisable_pour_un_autre(exemple):
     agent, profil, session, offres, annonce = exemple
     paiement = Paiement.objects.create(
-        etudiant=profil, session=session, cours_session=offres[0],
-        date_paiement=date(2032, 10, 14), montant=Decimal("200"),
-        mode="virement", statut="confirme",
+        etudiant=profil,
+        session=session,
+        cours_session=offres[0],
+        date_paiement=date(2032, 10, 14),
+        montant=Decimal("200"),
+        mode="virement",
+        statut="confirme",
     )
     demande = DemandeInscriptionCours.objects.create(
-        etudiant=profil, cours_session=offres[1], montant_du=Decimal("100"),
+        etudiant=profil,
+        cours_session=offres[1],
+        montant_du=Decimal("100"),
     )
     assert _paiement_confirme_compatible(demande) is None
     assert paiement not in EnrollmentDecisionForm(demande=demande).fields["paiement"].queryset
@@ -115,9 +134,13 @@ def test_paiement_atelier_non_reutilisable_pour_un_autre(exemple):
 def test_liste_et_fiche_montrent_l_atelier(client, exemple):
     agent, profil, session, offres, annonce = exemple
     paiement = Paiement.objects.create(
-        etudiant=profil, session=session, cours_session=offres[0],
-        date_paiement=date(2032, 10, 14), montant=Decimal("200"),
-        mode="virement", statut="confirme",
+        etudiant=profil,
+        session=session,
+        cours_session=offres[0],
+        date_paiement=date(2032, 10, 14),
+        montant=Decimal("200"),
+        mode="virement",
+        statut="confirme",
     )
     client.force_login(agent)
     liste = client.get(reverse("administration:payments"), {"q": "théologie"})
@@ -143,11 +166,11 @@ def test_une_session_permet_de_voir_ses_cours_et_leurs_details(client, exemple):
     # Un clic sur l'en-tête de la carte ouvre directement les détails natifs.
     assert '<details class="group">' in contenu
     assert '<summary class="cursor-pointer' in contenu
-    assert contenu.index('<summary class="cursor-pointer') < contenu.index(session.nom) < contenu.index("</summary>")
+    # Le menu du compte a lui aussi son « summary » : on part de celui de la carte.
+    contenu = contenu[contenu.index('<summary class="cursor-pointer') :]
+    assert contenu.index(session.nom) < contenu.index("</summary>")
     # Les commandes de modification restent distinctes de la zone activable.
-    assert contenu.index("</details>") < contenu.index(
-        reverse("administration:session_update", args=[session.pk])
-    )
+    assert contenu.index("</details>") < contenu.index(reverse("administration:session_update", args=[session.pk]))
     assert offres[0].cours.titre in contenu
     assert offres[1].cours.titre in contenu
     assert "Salle de formation" in contenu

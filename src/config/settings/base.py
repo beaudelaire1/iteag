@@ -188,8 +188,12 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
 # ──────────────────────────────────────────────
-# Axes (brute force protection)
+# Comptes nominatifs du personnel
 # ──────────────────────────────────────────────
+
+# Liste JSON, utile à la seule ouverture d'une installation neuve. Elle vit dans
+# l'environnement : ce dépôt est public.
+ITEAG_PERSONNEL = env.json("ITEAG_PERSONNEL", default=[])
 
 # ──────────────────────────────────────────────
 # Double authentification (django-otp)
@@ -203,7 +207,9 @@ OTP_TOTP_ISSUER = "ITEAG"
 OTP_TOTP_SYNC = False
 OTP_ENFORCE = env.bool("DJANGO_OTP_ENFORCE", default=True)
 # Rôles pour lesquels le second facteur est obligatoire (audit du CDC v1 §5).
-ROLES_2FA_OBLIGATOIRE = ["admin", "secretariat"]
+# L'enseignant en fait partie : son espace ouvre les noms, adresses, copies et
+# notes de ses étudiants.
+ROLES_2FA_OBLIGATOIRE = ["admin", "secretariat", "enseignant"]
 
 # ──────────────────────────────────────────────
 # Axes (brute force protection)
@@ -221,10 +227,12 @@ AXES_COOLOFF_TIME = 0.5  # 30 minutes
 #   personnel peut le tenir verrouillé.
 #
 # Le second risque est borné par le fait que le formulaire de connexion valide
-# Turnstile **avant** d'appeler `authenticate()` (voir apps/accounts/forms.py) :
-# un échec de Turnstile n'incrémente donc aucun compteur, et verrouiller un
-# compte suppose de résoudre cinq défis valides. Les rôles « admin » et
-# « secretariat » portent en outre un second facteur obligatoire.
+# Turnstile **avant** d'appeler `authenticate()` (voir apps/accounts/forms.py),
+# et qu'il est le seul : les connexions de Django et de Wagtail y renvoient
+# (config/urls.py, verrouillé par apps/accounts/test_porte_unique.py).
+# Un échec de Turnstile n'incrémente donc aucun compteur, et verrouiller un
+# compte suppose de résoudre cinq défis valides. Le personnel porte en outre un
+# second facteur obligatoire (ROLES_2FA_OBLIGATOIRE).
 AXES_LOCKOUT_PARAMETERS = ["username"]
 AXES_RESET_ON_SUCCESS = True
 # Sans gabarit, le verrouillage répondait par une page blanche d'une ligne,
@@ -338,6 +346,13 @@ JAZZMIN_UI_TWEAKS = {
 WAGTAIL_SITE_NAME = "ITEAG"
 WAGTAILADMIN_BASE_URL = env("WAGTAILADMIN_BASE_URL", default="http://localhost:8000")
 WAGTAIL_ENABLE_UPDATE_CHECK = False
+# Mot de passe et adresse se changent depuis « Mon profil », et nulle part
+# ailleurs. Les écrans équivalents de Wagtail contournaient Turnstile (lien de
+# réinitialisation), le mot de passe actuel (changement d'adresse) et l'alerte
+# envoyée au titulaire.
+WAGTAIL_PASSWORD_RESET_ENABLED = False
+WAGTAIL_PASSWORD_MANAGEMENT_ENABLED = False
+WAGTAIL_EMAIL_MANAGEMENT_ENABLED = False
 WAGTAILIMAGES_MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 Mo
 # La bibliothèque de documents doit accepter ce que le portail accepte
 # (« REGLE_BROCHURE »). Une affiche arrive le plus souvent en image, et l'ODT
@@ -506,6 +521,12 @@ RETENTION_JOURNAL_AUDIT_JOURS = env.int("RETENTION_JOURNAL_AUDIT_JOURS", default
 # sans conserver un an d'adresses IP nominatives dont personne ne fait rien.
 RETENTION_JOURNAL_ACCES_VIDEO_JOURS = env.int("RETENTION_JOURNAL_ACCES_VIDEO_JOURS", default=90)
 
+# Deux durées déjà publiées par la politique de gestion des données, mais que
+# rien n'appliquait. Une candidature refusée emporte ses pièces d'identité et
+# ses diplômes : c'est le fichier le plus sensible que conserve l'ITEAG.
+RETENTION_CANDIDATURES_REFUSEES_JOURS = env.int("RETENTION_CANDIDATURES_REFUSEES_JOURS", default=730)
+RETENTION_MESSAGES_CONTACT_JOURS = env.int("RETENTION_MESSAGES_CONTACT_JOURS", default=365)
+
 # ──────────────────────────────────────────────
 # Celery
 # ──────────────────────────────────────────────
@@ -527,6 +548,9 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+# Les purges sont fixées à une date, jamais à un intervalle. Beat range la
+# mémoire de ses passages dans le conteneur : chaque déploiement l'efface, et un
+# « tous les 30 jours » repartait alors de zéro sans jamais arriver à terme.
 CELERY_BEAT_SCHEDULE = {
     "elearning-recuperer-videos-bunny": {
         "task": "elearning.recuperer_videos_bunny_en_cours",
@@ -534,11 +558,11 @@ CELERY_BEAT_SCHEDULE = {
     },
     "elearning-expirer-acces": {
         "task": "elearning.expirer_acces",
-        "schedule": 24 * 60 * 60,
+        "schedule": crontab(hour=0, minute=5),
     },
     "core-purger-notifications": {
         "task": "core.purger_notifications",
-        "schedule": 7 * 24 * 60 * 60,
+        "schedule": crontab(hour=4, minute=10, day_of_week="sunday"),
     },
     # À heure creuse : la purge balaie une table écrite à chaque requête, et
     # le verrou qu'elle prend se paierait aux heures d'affluence.
@@ -548,11 +572,19 @@ CELERY_BEAT_SCHEDULE = {
     },
     "core-purger-journal-audit": {
         "task": "core.purger_journal_audit",
-        "schedule": 30 * 24 * 60 * 60,
+        "schedule": crontab(hour=4, minute=20, day_of_month="2"),
     },
     "elearning-purger-journal-acces": {
         "task": "elearning.purger_journal_acces",
-        "schedule": 30 * 24 * 60 * 60,
+        "schedule": crontab(hour=4, minute=30, day_of_month="2"),
+    },
+    "admissions-purger-candidatures-refusees": {
+        "task": "admissions.purger_candidatures_refusees",
+        "schedule": crontab(hour=4, minute=40, day_of_month="2"),
+    },
+    "website-purger-messages-contact": {
+        "task": "website.purger_messages_contact",
+        "schedule": crontab(hour=4, minute=50, day_of_month="2"),
     },
 }
 
