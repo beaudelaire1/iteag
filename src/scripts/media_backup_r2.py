@@ -84,7 +84,7 @@ def _prefixe() -> str:
     return os.environ.get("BACKUP_MEDIA_PREFIX", "").strip("/") or "media"
 
 
-def _lister(client, bucket: str, prefixe: str = "") -> list[dict]:
+def lister(client, bucket: str, prefixe: str = "") -> list[dict]:
     objets: list[dict] = []
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefixe):
         objets.extend(page.get("Contents", []))
@@ -109,25 +109,33 @@ def _cle_archive(cle: str, etag: str) -> str:
 # ── Sauvegarde ──
 
 
-def _copier(medias, depot, cle: str, dossier: Path) -> dict | None:
-    """Copie la version courante d'un fichier. None s'il vient d'être supprimé.
+def telecharger(medias, cle: str, destination: Path) -> dict | None:
+    """Écrit la version courante d'un fichier. None s'il vient d'être supprimé.
 
     Contenu et empreinte viennent d'une seule et même réponse. Demandés l'un
     après l'autre, un fichier écrasé entre les deux par un autre de même taille
     serait rangé sous l'empreinte de l'ancien, sans que rien ne le signale.
     """
-    temporaire = dossier / "objet"
     try:
         tete = medias.get_object(Bucket=bucket_medias(), Key=cle)
-        with tete["Body"] as corps, temporaire.open("wb") as sortie:
+        with tete["Body"] as corps, destination.open("wb") as sortie:
             shutil.copyfileobj(corps, sortie, 1024 * 1024)
     except Exception as erreur:
         if _absent(erreur):
             return None
         raise
-    taille = int(tete["ContentLength"])
-    if temporaire.stat().st_size != taille:
+    if destination.stat().st_size != int(tete["ContentLength"]):
         raise RuntimeError(f"Téléchargement incomplet : {cle}")
+    return tete
+
+
+def _copier(medias, depot, cle: str, dossier: Path) -> dict | None:
+    """Copie la version courante d'un fichier. None s'il vient d'être supprimé."""
+    temporaire = dossier / "objet"
+    tete = telecharger(medias, cle, temporaire)
+    if tete is None:
+        return None
+    taille = int(tete["ContentLength"])
     archive = _cle_archive(cle, tete["ETag"])
     depot.upload_file(
         str(temporaire),
@@ -145,10 +153,10 @@ def _copier(medias, depot, cle: str, dossier: Path) -> dict | None:
 
 def sauvegarder(echantillon: int = 20) -> None:
     medias, depot = client_medias(), client_sauvegarde()
-    objets = _lister(medias, bucket_medias())
+    objets = lister(medias, bucket_medias())
     if not objets:
         raise RuntimeError("Le bucket des médias est vide : aucun manifeste n'est écrit.")
-    presentes = {objet["Key"] for objet in _lister(depot, bucket_sauvegarde(), f"{_prefixe()}/objets/")}
+    presentes = {objet["Key"] for objet in lister(depot, bucket_sauvegarde(), f"{_prefixe()}/objets/")}
     precedent = _dernier_manifeste(depot)
 
     lignes, copies = [], 0
@@ -191,7 +199,7 @@ def _purger(depot, courant: dict, cle_courante: str) -> None:
         return
     limite = datetime.now(UTC) - timedelta(days=jours)
     gardes, expires = [], []
-    for objet in _lister(depot, bucket_sauvegarde(), f"{_prefixe()}/manifestes/"):
+    for objet in lister(depot, bucket_sauvegarde(), f"{_prefixe()}/manifestes/"):
         if objet["Key"] != cle_courante:
             (expires if objet["LastModified"] < limite else gardes).append(objet["Key"])
 
@@ -201,7 +209,7 @@ def _purger(depot, courant: dict, cle_courante: str) -> None:
         citees.update(ligne["archive"] for ligne in _lire_manifeste(depot, cle)["objets"])
     orphelines = [
         objet["Key"]
-        for objet in _lister(depot, bucket_sauvegarde(), f"{_prefixe()}/objets/")
+        for objet in lister(depot, bucket_sauvegarde(), f"{_prefixe()}/objets/")
         if objet["Key"] not in citees and objet["LastModified"] < limite
     ]
     # Les copies d'abord : interrompue, la purge les retrouvera orphelines.
@@ -223,7 +231,7 @@ def _purger(depot, courant: dict, cle_courante: str) -> None:
 
 def _dernier_manifeste(depot) -> str | None:
     # Le nom porte l'heure UTC : l'ordre alphabétique est l'ordre chronologique.
-    cles = [objet["Key"] for objet in _lister(depot, bucket_sauvegarde(), f"{_prefixe()}/manifestes/")]
+    cles = [objet["Key"] for objet in lister(depot, bucket_sauvegarde(), f"{_prefixe()}/manifestes/")]
     return max(cles, default=None)
 
 
@@ -261,7 +269,7 @@ def verifier(echantillon: int, cle: str | None = None) -> None:
     depot = client_sauvegarde()
     cle, manifeste = _manifeste_voulu(depot, cle)
     lignes = manifeste["objets"]
-    presentes = {objet["Key"]: objet["Size"] for objet in _lister(depot, bucket_sauvegarde(), f"{_prefixe()}/objets/")}
+    presentes = {objet["Key"]: objet["Size"] for objet in lister(depot, bucket_sauvegarde(), f"{_prefixe()}/objets/")}
     manquantes = [ligne["cle"] for ligne in lignes if presentes.get(ligne["archive"]) != ligne["taille"]]
     if manquantes:
         raise RuntimeError(f"{len(manquantes)} copie(s) absente(s) ou tronquée(s), dont {manquantes[0]}")
@@ -272,17 +280,21 @@ def verifier(echantillon: int, cle: str | None = None) -> None:
     print(f"OK — {len(lignes)} copies présentes, {len(relues)} relue(s) et intactes : {cle}", flush=True)
 
 
-def restaurer(cle: str | None, cible: str, ecraser: bool, autoriser_production: bool) -> None:
-    if cible == bucket_sauvegarde():
-        raise RuntimeError("Refus de restaurer dans le bucket de sauvegarde.")
+def refuser_bucket_en_service(cible: str, autoriser_production: bool) -> None:
     if cible == bucket_medias() and not autoriser_production:
         raise RuntimeError(
             "Refus d'écrire dans le bucket en service. Utilisez un bucket temporaire, ou --allow-production "
             "lors d'une reprise explicitement décidée."
         )
+
+
+def restaurer(cle: str | None, cible: str, ecraser: bool, autoriser_production: bool) -> None:
+    if cible == bucket_sauvegarde():
+        raise RuntimeError("Refus de restaurer dans le bucket de sauvegarde.")
+    refuser_bucket_en_service(cible, autoriser_production)
     medias, depot = client_medias(), client_sauvegarde()
     cle, manifeste = _manifeste_voulu(depot, cle)
-    presents = set() if ecraser else {objet["Key"] for objet in _lister(medias, cible)}
+    presents = set() if ecraser else {objet["Key"] for objet in lister(medias, cible)}
     remis = 0
     with tempfile.TemporaryDirectory(prefix="iteag-media-") as dossier:
         temporaire = Path(dossier) / "objet"

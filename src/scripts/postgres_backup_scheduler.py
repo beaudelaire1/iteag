@@ -2,13 +2,15 @@
 """Planificateur minimal des sauvegardes hors serveur.
 
 Le conteneur reste autonome : pas de cron de l'hôte, pas de socket Docker et
-pas de dépendance à Celery. Chaque nuit, la base puis les fichiers ; le
+pas de dépendance à Celery. Chaque nuit, la base puis les fichiers, puis leur
+copie chiffrée chez un second fournisseur dès que ses clés sont renseignées ; le
 dimanche, une restauration réelle de la base dans une base temporaire.
 
 Une étape en échec est retentée jusqu'à l'échéance suivante, jamais au-delà :
 une panne durable des fichiers ne doit pas empêcher la sauvegarde de la base du
 lendemain. Chaque échec est signalé à Sentry, qui alerte aussi quand le passage
-quotidien n'a pas eu lieu (voir alerte_sentry.py).
+quotidien n'a pas eu lieu (voir alerte_sentry.py). Healthchecks.io suit en plus
+chaque étape séparément si sa clé est renseignée (voir alerte_healthchecks.py).
 """
 
 from __future__ import annotations
@@ -17,18 +19,31 @@ import os
 import subprocess
 import time
 from datetime import datetime, timedelta
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
+from alerte_healthchecks import pointer_etape
 from alerte_sentry import pointer, signaler
 
 DOSSIER = "/opt/iteag"
-BASE = ("base de données", ["postgres_backup_r2.py", "backup"])
-FICHIERS = ("fichiers", ["media_backup_r2.py", "backup"])
-RESTAURATION = (
+DIMANCHE = 6
+
+
+class Etape(NamedTuple):
+    nom: str
+    commande: list[str]
+    controle: str  # nom du contrôle Healthchecks.io
+
+
+BASE = Etape("base de données", ["postgres_backup_r2.py", "backup"], "iteag-base")
+FICHIERS = Etape("fichiers", ["media_backup_r2.py", "backup"], "iteag-fichiers")
+BASE_EXTERNE = Etape("copie externe de la base", ["copie_externe.py", "base"], "iteag-externe-base")
+FICHIERS_EXTERNES = Etape("copie externe des fichiers", ["copie_externe.py", "fichiers"], "iteag-externe-fichiers")
+RESTAURATION = Etape(
     "test de restauration",
     ["postgres_backup_r2.py", "restore", "--target-db", "iteag_restore_test", "--drop-after"],
+    "iteag-restauration",
 )
-DIMANCHE = 6
 
 
 def _booleen(nom: str, defaut: bool) -> bool:
@@ -56,19 +71,31 @@ def _prochaine_execution() -> datetime:
     return cible
 
 
-def _etapes(jour: datetime) -> list[tuple[str, list[str]]]:
+def _copie_externe_active() -> bool:
+    """Une seule clé renseignée suffit : une saisie incomplète doit échouer, pas se taire."""
+    variables = ("ENDPOINT_URL", "BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "CLE_PUBLIQUE")
+    return any(os.environ.get(f"BACKUP_EXTERNE_{nom}", "").strip() for nom in variables)
+
+
+def _etapes(jour: datetime) -> list[Etape]:
+    fichiers = _booleen("BACKUP_MEDIA_ENABLED", True)
     etapes = [BASE]
-    if _booleen("BACKUP_MEDIA_ENABLED", True):
+    if fichiers:
         etapes.append(FICHIERS)
+    if _copie_externe_active():
+        etapes.append(BASE_EXTERNE)
+        if fichiers:
+            etapes.append(FICHIERS_EXTERNES)
     if jour.weekday() == DIMANCHE and _booleen("BACKUP_RESTORE_TEST_ENABLED", True):
         etapes.append(RESTAURATION)
     return etapes
 
 
-def _lancer(etape: tuple[str, list[str]]) -> bool:
-    nom, (script, *arguments) = etape
+def _lancer(etape: Etape) -> bool:
+    nom, (script, *arguments), controle = etape
     print(f"[{_maintenant().isoformat()}] sauvegarde — {nom}…", flush=True)
     resultat = subprocess.run(["python3", f"{DOSSIER}/{script}", *arguments], check=False)
+    pointer_etape(controle, reussie=resultat.returncode == 0)
     if resultat.returncode == 0:
         return True
     print(f"Échec — {nom} (code {resultat.returncode}).", flush=True)
@@ -109,6 +136,9 @@ def main() -> None:
         )
         while True:
             time.sleep(3600)
+
+    if not _copie_externe_active():
+        print("Copie externe désactivée : variables BACKUP_EXTERNE_* absentes.", flush=True)
 
     if _booleen("BACKUP_RUN_ON_START", True):
         _passage(planifie=False)

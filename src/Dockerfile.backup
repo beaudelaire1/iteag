@@ -1,18 +1,22 @@
-# ITEAG — sauvegarde hors serveur (base PostgreSQL et fichiers) vers Cloudflare R2
+# ITEAG — sauvegarde hors serveur (base PostgreSQL et fichiers) vers Cloudflare R2,
+# puis copie chiffrée chez un second fournisseur
 #
 # L'image est volontairement distincte de l'application : elle embarque le
 # client PostgreSQL de la même version majeure que le serveur et uniquement ce
-# qui est nécessaire pour parler à l'API S3 de R2.
+# qui est nécessaire pour parler à l'API S3. « age » chiffre la copie externe.
 FROM postgres:16-alpine
 
 RUN apk add --no-cache \
+    age \
     python3 \
     py3-boto3 \
     tzdata
 
 COPY scripts/postgres_backup_r2.py \
     scripts/media_backup_r2.py \
+    scripts/copie_externe.py \
     scripts/alerte_sentry.py \
+    scripts/alerte_healthchecks.py \
     scripts/postgres_backup_scheduler.py \
     /opt/iteag/
 RUN chmod 0555 /opt/iteag/*.py && python3 -m py_compile /opt/iteag/*.py

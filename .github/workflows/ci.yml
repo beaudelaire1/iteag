@@ -201,6 +201,19 @@ jobs:
             python3 /opt/iteag/postgres_backup_r2.py --help >/dev/null
           docker run --rm iteag-backup-ci \
             python3 /opt/iteag/media_backup_r2.py --help >/dev/null
+          docker run --rm iteag-backup-ci \
+            python3 /opt/iteag/copie_externe.py --help >/dev/null
+      - name: Éprouver la copie externe dans l'image de sauvegarde
+        # Dump, chiffrement, déchiffrement et restauration réels : les tests
+        # unitaires n'ont ni « age » ni PostgreSQL 16.
+        run: |
+          docker run -d --name essai-sauvegarde \
+            -e POSTGRES_USER=iteag -e POSTGRES_DB=iteag -e POSTGRES_PASSWORD=essai-ci \
+            -e POSTGRES_HOST=127.0.0.1 iteag-backup-ci postgres
+          # Le port TCP n'ouvre qu'une fois l'initialisation terminée.
+          timeout 60 sh -c 'until docker exec essai-sauvegarde pg_isready -h 127.0.0.1 -U iteag; do sleep 1; done'
+          docker exec -i essai-sauvegarde python3 - < scripts/eprouver_image_sauvegarde.py
+          docker rm -f essai-sauvegarde
 
   # Seul job à tourner aussi sur le rendez-vous hebdomadaire. Un « schedule »
   # qui échoue en silence ne vaut rien : vérifier que l'échec de ce job est
