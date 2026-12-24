@@ -82,6 +82,13 @@ x-application: &application
     AWS_S3_ADDRESSING_STYLE: ${AWS_S3_ADDRESSING_STYLE:-path}
     AWS_QUERYSTRING_EXPIRE: ${AWS_QUERYSTRING_EXPIRE:-3600}
 
+    # « env_file » apporterait aussi les clés du bucket de sauvegarde. Le site
+    # n'en a aucun usage : vidées ici, une compromission de l'application ne
+    # donne pas de quoi effacer les sauvegardes.
+    BACKUP_R2_ENDPOINT_URL: ""
+    BACKUP_R2_ACCESS_KEY_ID: ""
+    BACKUP_R2_SECRET_ACCESS_KEY: ""
+
     # Observabilité : une production sans remontée d'exception ne doit pas être
     # considérée comme prête.
     SENTRY_DSN: ${SENTRY_DSN:?SENTRY_DSN doit être défini}
@@ -141,10 +148,8 @@ services:
       context: .
       dockerfile: Dockerfile.backup
 
-    env_file:
-      - path: .env
-        required: false
-
+    # Pas d'« env_file » : ce conteneur ne reçoit que ce qu'il emploie, et non
+    # la clé Django, le mot de passe SMTP ou les clés Bunny.
     environment:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
@@ -171,6 +176,24 @@ services:
       # 35 quotidiens et environ 12 mensuels.
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-35}
       BACKUP_MONTHLY_RETENTION_DAYS: ${BACKUP_MONTHLY_RETENTION_DAYS:-400}
+
+      # Fichiers : lus dans le bucket des médias, copiés dans celui des
+      # sauvegardes. Un fichier supprimé du site y reste 35 jours.
+      BACKUP_MEDIA_ENABLED: ${BACKUP_MEDIA_ENABLED:-true}
+      BACKUP_MEDIA_PREFIX: ${BACKUP_MEDIA_PREFIX:-media}
+      BACKUP_MEDIA_RETENTION_DAYS: ${BACKUP_MEDIA_RETENTION_DAYS:-35}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?AWS_ACCESS_KEY_ID doit être défini}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY doit être défini}
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:?AWS_STORAGE_BUCKET_NAME doit être défini}
+      AWS_S3_ENDPOINT_URL: ${AWS_S3_ENDPOINT_URL:?AWS_S3_ENDPOINT_URL doit être défini}
+      AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:-auto}
+
+      # Chaque dimanche, le dernier dump est réellement restauré dans une base
+      # temporaire, puis celle-ci est détruite.
+      BACKUP_RESTORE_TEST_ENABLED: ${BACKUP_RESTORE_TEST_ENABLED:-true}
+
+      # Échec, ou absence du passage quotidien : l'alerte part par Sentry.
+      SENTRY_DSN: ${SENTRY_DSN:?SENTRY_DSN doit être défini}
 
     depends_on:
       migrate:

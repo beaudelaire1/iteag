@@ -72,7 +72,8 @@ def test_le_formulaire_restitue_toutes_les_rubriques_existantes(client, gestionn
         "cours_enseignes": "Christologie\nHerméneutique",
     }.items():
         assert page.find("textarea", {"name": nom}).text.strip() == attendu
-    assert page.select_one("template[data-parcours-modele] input[name='parcours-__prefix__-annee']")
+    modele = page.find("template", attrs={"data-parcours-modele": True})
+    assert modele.find("input", {"name": "parcours-__prefix__-annee"})
 
 
 def test_modifier_ajouter_retirer_et_reordonner_est_visible_sur_le_site(client, gestionnaire, professeur):

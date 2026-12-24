@@ -234,9 +234,7 @@ class BrochureTelechargementView(View):
         # le fichier original.
         telecharger = request.GET.get("telecharger") == "1"
         if telecharger:
-            Brochure.objects.filter(pk=brochure.pk).update(
-                nombre_telechargements=F("nombre_telechargements") + 1
-            )
+            Brochure.objects.filter(pk=brochure.pk).update(nombre_telechargements=F("nombre_telechargements") + 1)
 
         try:
             fichier = brochure.fichier.open("rb")

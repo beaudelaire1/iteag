@@ -6,6 +6,7 @@ de personne — pas même par l'adresse de son fichier.
 """
 
 import io
+import re
 from zipfile import ZipFile
 
 import pytest
@@ -215,8 +216,7 @@ class TestDepot:
     def test_plusieurs_png_deviennent_un_pdf_avec_une_page_par_image(self, client, secretaire):
         client.force_login(secretaire)
         pages = [
-            SimpleUploadedFile(f"page-{numero}.png", _png_minimal(), content_type="image/png")
-            for numero in range(1, 6)
+            SimpleUploadedFile(f"page-{numero}.png", _png_minimal(), content_type="image/png") for numero in range(1, 6)
         ]
         reponse = client.post(
             reverse("website:brochure_creation"),
@@ -233,8 +233,8 @@ class TestDepot:
         with brochure.fichier.open("rb") as fichier:
             contenu = fichier.read()
         assert contenu.startswith(b"%PDF-")
-        assert contenu.count(b"/Type /Page") == 5
-
+        # « /Type /Pages » est l'index du document, pas une page.
+        assert len(re.findall(rb"/Type /Page\b", contenu)) == 5
 
     def test_une_image_deguisee_reste_refusee(self, client, secretaire):
         """Accepter l'image n'ouvre pas la porte : la signature tranche toujours."""
@@ -360,7 +360,8 @@ class TestPagePublique:
         reponse = client.get(brochure.get_visionneuse_url())
         assert reponse.status_code == 200
         assert b"data-pdf-viewer" in reponse.content
-        assert b"data-pdf-canvas" in reponse.content
+        # Le script y dépose une toile par page.
+        assert b"data-pdf-spread" in reponse.content
         assert b"brochure-pdf-viewer.js" in reponse.content
         assert b"brochure-pdf-frame" not in reponse.content
         assert brochure.get_absolute_url().encode() in reponse.content

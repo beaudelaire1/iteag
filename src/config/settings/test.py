@@ -37,6 +37,9 @@ EMAIL_FROM_NAME = "ITEAG"
 
 STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
 
+# Le personnel réel, s'il est déclaré dans le .env local, ne concerne pas les tests.
+ITEAG_PERSONNEL = []
+
 AXES_ENABLED = False
 
 # Le second facteur est vérifié par ses propres tests, qui le réactivent

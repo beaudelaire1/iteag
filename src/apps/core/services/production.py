@@ -197,8 +197,8 @@ def anomalies_configuration_production() -> list[str]:
     if not getattr(settings, "OTP_ENFORCE", False):
         anomalies.append("DJANGO_OTP_ENFORCE doit être actif.")
     roles_2fa = set(getattr(settings, "ROLES_2FA_OBLIGATOIRE", []))
-    if not {"admin", "secretariat"}.issubset(roles_2fa):
-        anomalies.append("Le second facteur doit rester obligatoire pour admin et secretariat.")
+    if not {"admin", "secretariat", "enseignant"}.issubset(roles_2fa):
+        anomalies.append("Le second facteur doit rester obligatoire pour admin, secretariat et enseignant.")
     if getattr(settings, "AXES_FAILURE_LIMIT", 0) <= 0 or getattr(settings, "AXES_FAILURE_LIMIT", 0) > 5:
         anomalies.append("AXES_FAILURE_LIMIT doit limiter les tentatives de connexion à 5 au maximum.")
 

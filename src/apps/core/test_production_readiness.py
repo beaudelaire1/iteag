@@ -26,7 +26,7 @@ CONFIGURATION_PRODUCTION = {
     "SECURE_HSTS_PRELOAD": True,
     "X_FRAME_OPTIONS": "DENY",
     "OTP_ENFORCE": True,
-    "ROLES_2FA_OBLIGATOIRE": ["admin", "secretariat"],
+    "ROLES_2FA_OBLIGATOIRE": ["admin", "secretariat", "enseignant"],
     "AXES_FAILURE_LIMIT": 5,
     "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
     "EMAIL_HOST": "smtp.gmail.com",

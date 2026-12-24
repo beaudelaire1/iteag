@@ -160,9 +160,7 @@ class TestVueAcceptation:
         assert dossier.utilisateur_cree is None
 
     @pytest.mark.parametrize("valeur", ["", " ", "abc", "999999"])
-    def test_l_acceptation_avec_identifiant_invalide_ne_plante_pas(
-        self, client, secretaire, dossier, valeur
-    ):
+    def test_l_acceptation_avec_identifiant_invalide_ne_plante_pas(self, client, secretaire, dossier, valeur):
         """Un champ vide, mal formé ou inconnu ne déclenche pas d'erreur 500."""
         client.force_login(secretaire)
         reponse = client.post(

@@ -223,3 +223,29 @@ def test_le_secretariat_genere_une_feuille_d_emargement_pdf(client, secretaire, 
     assert reponse.status_code == 200
     assert reponse["Content-Type"] == "application/pdf"
     assert "emargement-" in reponse["Content-Disposition"]
+
+
+def test_un_enseignant_n_ouvre_que_l_emargement_de_ses_cours(client, db):
+    """La feuille porte les noms et adresses des inscrits."""
+    discipline = Discipline.objects.create(nom="AT Test", slug="at-test")
+    cours = Cours.objects.create(titre="Cours Emargement", slug="cours-emargement", discipline=discipline, code="AT101")
+    session = SessionAcademique.objects.create(nom="Session Auto 2026", date_debut="2026-09-01", date_fin="2027-06-30")
+    comptes = [
+        User.objects.create_user(username=nom, password="motdepasse-long-12", role=User.Role.ENSEIGNANT)
+        for nom in ("prof.titulaire", "prof.autre")
+    ]
+    titulaire, _autre = [
+        Professeur.objects.create(nom=compte.username, prenom="Test", slug=f"prof-{rang}", user=compte)
+        for rang, compte in enumerate(comptes)
+    ]
+    offre = CoursDeSession.objects.create(
+        session=session, cours=cours, enseignant=titulaire, modalite=CoursDeSession.Modalite.PRESENTIEL
+    )
+    adresse = reverse("administration:emargement_pdf", args=[offre.pk])
+
+    codes = []
+    for compte in comptes:
+        client.force_login(compte)
+        codes.append(client.get(adresse).status_code)
+
+    assert codes == [200, 404]

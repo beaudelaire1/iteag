@@ -1,4 +1,4 @@
-# ITEAG — sauvegarde PostgreSQL hors serveur vers Cloudflare R2
+# ITEAG — sauvegarde hors serveur (base PostgreSQL et fichiers) vers Cloudflare R2
 #
 # L'image est volontairement distincte de l'application : elle embarque le
 # client PostgreSQL de la même version majeure que le serveur et uniquement ce
@@ -10,12 +10,12 @@ RUN apk add --no-cache \
     py3-boto3 \
     tzdata
 
-COPY scripts/postgres_backup_r2.py /opt/iteag/postgres_backup_r2.py
-COPY scripts/postgres_backup_scheduler.py /opt/iteag/postgres_backup_scheduler.py
-RUN chmod 0555 /opt/iteag/postgres_backup_r2.py /opt/iteag/postgres_backup_scheduler.py \
-    && python3 -m py_compile \
-        /opt/iteag/postgres_backup_r2.py \
-        /opt/iteag/postgres_backup_scheduler.py
+COPY scripts/postgres_backup_r2.py \
+    scripts/media_backup_r2.py \
+    scripts/alerte_sentry.py \
+    scripts/postgres_backup_scheduler.py \
+    /opt/iteag/
+RUN chmod 0555 /opt/iteag/*.py && python3 -m py_compile /opt/iteag/*.py
 
 USER postgres
 

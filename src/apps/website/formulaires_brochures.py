@@ -41,7 +41,10 @@ class BrochureForm(FormulaireModeleITEAG):
     images = MultipleFileField(
         required=False,
         label="Images PNG — une image par page",
-        help_text="Sélectionnez autant de PNG que nécessaire. Chaque image deviendra une page du PDF, dans l'ordre de sélection.",
+        help_text=(
+            "Sélectionnez autant de PNG que nécessaire. "
+            "Chaque image deviendra une page du PDF, dans l'ordre de sélection."
+        ),
         widget=MultipleFileInput(attrs={"class": FICHIER, "accept": ".png,image/png"}),
     )
 
@@ -101,6 +104,7 @@ class BrochureForm(FormulaireModeleITEAG):
             image = valider_fichier(image, REGLE_BROCHURE)
             try:
                 from PIL import Image
+
                 with Image.open(image) as controle:
                     controle.verify()
                 image.seek(0)
@@ -131,6 +135,7 @@ class BrochureForm(FormulaireModeleITEAG):
             return None
 
         import io
+
         from PIL import Image, ImageOps
 
         pages = []

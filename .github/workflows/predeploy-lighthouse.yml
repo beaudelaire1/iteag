@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 45
     env:
       BASE_URL: https://iteag-preprod.137.74.169.188.sslip.io
+      # Même application, sous l'adresse que portent canonical et sitemap.
+      URL_PUBLIQUE: https://iteag.org
     steps:
       - uses: actions/checkout@v6
 
@@ -34,6 +36,7 @@ jobs:
           set -euo pipefail
           python src/scripts/verifier_preprod_deployee.py \
             --base-url "$BASE_URL" \
+            --url-publique "$URL_PUBLIQUE" \
             --revision "$GITHUB_SHA" \
             --attente 600 \
             --intervalle 15

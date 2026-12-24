@@ -55,6 +55,8 @@ absentes du code. Elles sont arbitrées ci-dessous, et une seule ligne de
 |---|---|---|---|---|
 | 1 | Journal d'audit (`core.JournalAudit`) | **12 mois — 365 jours** | `RETENTION_JOURNAL_AUDIT_JOURS` | Le cahier des charges engage l'ITEAG sur douze mois de journaux de sécurité, et la politique publiée l'annonçait déjà. Le code appliquait 730 jours : c'est lui qui s'aligne, pas la promesse faite aux personnes. |
 | 2 | Journal d'accès vidéo (`elearning.JournalAccesVideo`) | **90 jours** | `RETENTION_JOURNAL_ACCES_VIDEO_JOURS` | La finalité codée — repérer un compte partagé — n'exploite qu'une fenêtre de quelques heures. Trois mois laissent de quoi instruire un signalement tardif ; au-delà, on conserverait des adresses IP nominatives dont aucun usage n'est prévu. |
+| 3 | Candidature refusée (`admissions.DossierCandidature`), pièces jointes comprises | **2 ans — 730 jours** après la décision | `RETENTION_CANDIDATURES_REFUSEES_JOURS` | Durée déjà publiée par la politique, sans que rien ne l'applique. Purge en service depuis le 24 décembre 2026. |
+| 4 | Message du formulaire de contact | **12 mois — 365 jours** après l'envoi | `RETENTION_MESSAGES_CONTACT_JOURS` | Durée déjà publiée par la politique. La suite de l'échange se tient par courriel : la plateforme n'en garde que le premier message. |
 
 **Statut de ces valeurs.** Elles sont appliquées et testées. La décision 2
 relèvent de l'appréciation du responsable de traitement : l'ITEAG les ratifie ou
@@ -106,9 +108,9 @@ L'effacement d'un enregistrement contenant des fichiers doit également supprime
 Priorité haute :
 
 - ~~mettre en place une purge périodique du `JournalAudit` au-delà de 12 mois~~ — fait le 9 août 2026 : `core.purger_journal_audit`, planifiée mensuellement, 365 jours ; l'exception en cas d'incident relève de l'archivage intermédiaire du §6 ;
-- définir puis automatiser la purge des candidatures refusées au-delà de 2 ans, y compris leurs fichiers dans R2 ;
+- ~~automatiser la purge des candidatures refusées au-delà de 2 ans, y compris leurs fichiers dans R2~~ — fait le 24 décembre 2026 : `admissions.purger_candidatures_refusees`, mensuelle, 730 jours après la décision ;
 - ~~purger le journal d'accès vidéo~~ — fait le 9 août 2026 : `elearning.purger_journal_acces`, mensuelle, 90 jours ;
-- définir la purge des soumissions du formulaire de contact au-delà de 12 mois ;
+- ~~définir la purge des soumissions du formulaire de contact au-delà de 12 mois~~ — fait le 24 décembre 2026 : `website.purger_messages_contact`, mensuelle, 365 jours après l'envoi du message ;
 - définir le traitement des comptes étudiants arrivés à `promotion.annee_fin + 5 ans` sans supprimer les pièces comptables encore soumises à une obligation de 10 ans ;
 - vérifier les DPA, régions de traitement et mécanismes de transfert de chaque prestataire réellement activé en production ;
 - ajouter la politique distincte relative aux cookies et autres traceurs avant activation d'outils non strictement nécessaires soumis au consentement.

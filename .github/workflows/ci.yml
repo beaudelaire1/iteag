@@ -198,6 +198,8 @@ jobs:
           docker run --rm iteag-backup-ci pg_dump --version | grep -q "16\."
           docker run --rm iteag-backup-ci \
             python3 /opt/iteag/postgres_backup_r2.py --help >/dev/null
+          docker run --rm iteag-backup-ci \
+            python3 /opt/iteag/media_backup_r2.py --help >/dev/null
 
   # Seul job à tourner aussi sur le rendez-vous hebdomadaire. Un « schedule »
   # qui échoue en silence ne vaut rien : vérifier que l'échec de ce job est
@@ -215,7 +217,11 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: pip install pip-audit
-      - run: pip-audit -r requirements/prod.lock
+      # CVE-2026-137940 : sans correctif publié à ce jour (Pillow 13.0.0). La
+      # faille ne concerne que « ImageMath », que ni l'application ni les
+      # bibliothèques qu'elle emploie n'appellent. À retirer dès la version
+      # corrigée : cette exception ne masque que cette alerte.
+      - run: pip-audit -r requirements/prod.lock --ignore-vuln CVE-2026-137940
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}

@@ -5,11 +5,12 @@ nécessairement dans le catalogue académique. Aucun paiement, aucune demande
 d'inscription ni aucune inscription existante n'est modifié automatiquement.
 Les cours sont fermés aux nouvelles inscriptions jusqu'au contrôle du secrétariat.
 """
+
 import datetime
 from decimal import Decimal
 
-from django.db import migrations, models
 import django.db.models.deletion
+from django.db import migrations, models
 from django.utils.text import slugify
 
 
@@ -19,7 +20,7 @@ def _slug_disponible(modele, texte, limite):
     i = 2
     while modele.objects.filter(slug=candidat).exists():
         suffixe = f"-{i}"
-        candidat = f"{base[:limite-len(suffixe)]}{suffixe}"
+        candidat = f"{base[: limite - len(suffixe)]}{suffixe}"
         i += 1
     return candidat
 
@@ -40,7 +41,8 @@ def _enseignant(Professeur, prenom, nom):
     if existant:
         return existant
     return Professeur.objects.create(
-        prenom=prenom, nom=nom,
+        prenom=prenom,
+        nom=nom,
         slug=_slug_disponible(Professeur, f"{prenom} {nom}", 200),
         actif=False,
     )
@@ -64,7 +66,8 @@ def programmer_activites_annoncees(apps, schema_editor):
         return
 
     session_octobre, _ = Session.objects.get_or_create(
-        periode="formation", annee_academique="2026-2027",
+        periode="formation",
+        annee_academique="2026-2027",
         defaults={
             "nom": "Formation biblique du 26 au 30 octobre 2026",
             "date_debut": datetime.date(2026, 10, 26),
@@ -78,7 +81,8 @@ def programmer_activites_annoncees(apps, schema_editor):
     ]:
         cours = _cours(Cours, titre, discipline)
         Programmation.objects.get_or_create(
-            session=session_octobre, cours=cours,
+            session=session_octobre,
+            cours=cours,
             defaults={
                 "enseignant": _enseignant(Professeur, prenom, nom),
                 "modalite": "presentiel",
@@ -89,7 +93,8 @@ def programmer_activites_annoncees(apps, schema_editor):
         )
 
     session_ateliers, _ = Session.objects.get_or_create(
-        periode="ateliers", annee_academique="2026-2027",
+        periode="ateliers",
+        annee_academique="2026-2027",
         defaults={
             "nom": "Ateliers de théologie — cycle 2026-2027",
             "date_debut": datetime.date(2026, 9, 26),
@@ -103,7 +108,8 @@ def programmer_activites_annoncees(apps, schema_editor):
     titre = "Ateliers de théologie — cycle de prédication 2026-2027"
     cours = _cours(Cours, titre, pratique)
     Programmation.objects.get_or_create(
-        session=session_ateliers, cours=cours,
+        session=session_ateliers,
+        cours=cours,
         defaults={
             "enseignant": _enseignant(Professeur, "Alain", "Nisus"),
             "modalite": "presentiel",
@@ -141,7 +147,8 @@ class Migration(migrations.Migration):
             field=models.ForeignKey(
                 to="academics.coursdesession",
                 on_delete=django.db.models.deletion.PROTECT,
-                null=True, blank=True,
+                null=True,
+                blank=True,
                 related_name="paiements_affectes",
                 verbose_name="Cours ou atelier réglé",
             ),

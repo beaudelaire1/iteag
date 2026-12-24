@@ -55,6 +55,7 @@ def test_coordonnees_enregistrees(client, db):
             "first_name": "Jean-Marc",
             "last_name": "Dupont",
             "email": "jm.dupont@example.org",
+            "mot_de_passe_actuel": MOT_DE_PASSE,
             "phone": "0690123456",
             "adresse": "12 rue des Flamboyants",
             "complement_adresse": "",
@@ -70,6 +71,34 @@ def test_coordonnees_enregistrees(client, db):
     assert utilisateur.email == "jm.dupont@example.org"
     assert utilisateur.phone == "0690123456"
     assert utilisateur.adresse_postale == "12 rue des Flamboyants, 97139 Les Abymes"
+
+
+@pytest.mark.parametrize("saisie", ["", "ce-n-est-pas-le-bon"])
+def test_changer_d_adresse_exige_le_mot_de_passe_actuel(client, db, saisie):
+    """Une session laissée ouverte ne doit pas suffire à s'approprier le compte."""
+    utilisateur = _compte(User.Role.ETUDIANT)
+    client.force_login(utilisateur)
+
+    reponse = client.post(
+        reverse("accounts:profil"), _coordonnees(email="voleur@example.org", mot_de_passe_actuel=saisie)
+    )
+
+    assert reponse.status_code == 200
+    assert "saisissez votre mot de passe actuel" in reponse.content.decode()
+    utilisateur.refresh_from_db()
+    assert utilisateur.email == "titulaire@example.org"
+
+
+def test_les_autres_coordonnees_se_changent_sans_mot_de_passe(client, db):
+    utilisateur = _compte(User.Role.ETUDIANT)
+    client.force_login(utilisateur)
+
+    # La casse seule ne change pas de destinataire.
+    reponse = client.post(reverse("accounts:profil"), _coordonnees(email="Titulaire@example.org", phone="0690000001"))
+
+    assert reponse.status_code == 302
+    utilisateur.refresh_from_db()
+    assert utilisateur.phone == "0690000001"
 
 
 def test_adresse_deja_prise_refusee(client, db):

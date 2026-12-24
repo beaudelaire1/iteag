@@ -38,7 +38,8 @@ def test_blockwidget_rend_le_controleur_officiel_w_block():
 def test_configuration_wagtail_precede_les_medias_du_widget():
     gabarit = _lire("templates/website/actualites/formulaire.html")
 
-    configuration = gabarit.index("{% wagtail_configuration_portail %}")
+    # Le socle émet la configuration, puis le moteur dont le widget dépend.
+    configuration = gabarit.index("{% wagtail_socle_portail %}")
     medias = gabarit.index("{{ form.media.js }}")
 
     assert configuration < medias

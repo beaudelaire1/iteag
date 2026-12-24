@@ -3,8 +3,11 @@
 
 Le script ne se contente pas de vérifier qu'une URL répond. Il attend que la
 préproduction serve exactement ``--revision`` puis contrôle les deux invariants
-SEO qui dépendent de l'hôte réel : canonical de l'accueil et unicité de l'hôte
-du sitemap.
+SEO : canonical de l'accueil et unicité de l'hôte du sitemap.
+
+La préproduction sert désormais la même application que le site public, sous un
+second nom. Ses pages désignent donc l'adresse publique, et c'est voulu :
+``--url-publique`` indique celle que le référencement doit porter.
 
 Le script est volontairement autonome : les workflows live l'exécutent sur un
 runner GitHub vierge avant toute installation de dépendance du projet. Le
@@ -119,14 +122,13 @@ def attendre_revision(base: str, attendue: str, *, attente: int, intervalle: int
         time.sleep(intervalle)
 
 
-def verifier_canonical(base: str) -> None:
+def verifier_canonical(base: str, attendu: str) -> None:
     code, _, corps = lire(base)
     if code != 200:
-        raise SystemExit(f"Accueil préproduction -> HTTP {code}.")
+        raise SystemExit(f"Accueil {base} -> HTTP {code}.")
 
     parseur = CanonicalParser()
     parseur.feed(corps.decode("utf-8", errors="replace"))
-    attendu = base
     if parseur.canonical != attendu:
         raise SystemExit(f"Canonical incohérente : {parseur.canonical!r}, attendu {attendu!r}.")
     print(f"Canonical vérifiée : {parseur.canonical}")
@@ -135,7 +137,7 @@ def verifier_canonical(base: str) -> None:
 def verifier_sitemap(base: str) -> None:
     code, _, corps = lire(urljoin(base, "sitemap.xml"), timeout=30)
     if code != 200:
-        raise SystemExit(f"Sitemap préproduction -> HTTP {code}.")
+        raise SystemExit(f"Sitemap {base} -> HTTP {code}.")
 
     parseur = SitemapLocParser()
     parseur.feed(corps.decode("utf-8", errors="replace"))
@@ -155,23 +157,26 @@ def verifier_sitemap(base: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", required=True)
+    parser.add_argument("--url-publique", default="", help="adresse portée par canonical et sitemap")
     parser.add_argument("--revision", required=True, help="SHA Git complet attendu")
     parser.add_argument("--attente", type=int, default=600, help="secondes maximales d'attente du redéploiement")
     parser.add_argument("--intervalle", type=int, default=15)
     args = parser.parse_args()
 
     base = args.base_url.rstrip("/") + "/"
-    cible = urlparse(base)
-    if cible.scheme != "https" or not cible.hostname:
-        raise SystemExit(f"La base de préproduction doit être une URL HTTPS absolue : {base!r}")
+    publique = (args.url_publique or args.base_url).rstrip("/") + "/"
+    for url in (base, publique):
+        cible = urlparse(url)
+        if cible.scheme != "https" or not cible.hostname:
+            raise SystemExit(f"Une URL HTTPS absolue est attendue : {url!r}")
 
     revision = args.revision.strip()
     if not re.fullmatch(r"[0-9a-fA-F]{40}", revision):
         raise SystemExit(f"Révision attendue invalide : {revision!r}.")
 
     attendre_revision(base, revision, attente=max(args.attente, 0), intervalle=max(args.intervalle, 1))
-    verifier_canonical(base)
-    verifier_sitemap(base)
+    verifier_canonical(base, publique)
+    verifier_sitemap(publique)
     return 0
 
 
