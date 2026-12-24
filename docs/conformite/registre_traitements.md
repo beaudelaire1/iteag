@@ -85,8 +85,8 @@ Le champ « église d'appartenance » et certaines informations librement fourni
 |---|---|---|---|
 | OVHcloud | hébergement de l'infrastructure | données hébergées par l'application | conserver le contrat/DPA et la localisation choisie |
 | Cloudflare R2 | médias et sauvegardes | fichiers, sauvegardes de base | conserver DPA, vérifier région/configuration et accès aux buckets |
-| Backblaze B2 (société américaine, données à Amsterdam), **à l'activation** | troisième copie des sauvegardes | base et fichiers, chiffrés avant l'envoi ; clé privée détenue par le seul institut | accepter le DPA et ses clauses contractuelles types, choisir la région EU Central, dater l'activation, mettre à jour la page publique de politique des données |
-| Healthchecks.io, **à l'activation** | surveillance des sauvegardes | aucune donnée personnelle : nom et résultat d'étape, adresse IP du serveur, courriel de l'exploitant | vérifier l'adresse destinataire des alertes |
+| Backblaze B2 (société américaine, données à Amsterdam), depuis le 24 décembre 2026 | troisième copie des sauvegardes | base et fichiers, chiffrés avant l'envoi ; clé privée détenue par le seul institut | région EU Central vérifiée et page publique mise à jour ; conserver le DPA et ses clauses contractuelles types |
+| Healthchecks.io, depuis le 24 décembre 2026 | surveillance des sauvegardes | aucune donnée personnelle : nom et résultat d'étape, adresse IP du serveur, courriel de l'exploitant | vérifier l'adresse destinataire des alertes |
 | Cloudflare Turnstile | anti-abus sur formulaires | IP, navigateur, signaux techniques | documenter le service dans l'information des formulaires |
 | Sentry | erreurs applicatives | traces techniques, URL, identifiants si mauvaise configuration | `send_default_pii=False` doit rester le défaut ; vérifier le projet/région et le DPA |
 | Bunny.net | diffusion vidéo protégée | IP, requêtes de lecture, jetons | conserver DPA et vérifier la configuration de journalisation |

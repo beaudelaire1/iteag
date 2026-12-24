@@ -33,6 +33,8 @@ def test_politique_couvre_les_traitements_reellement_presents():
         "Bibliothèque",
         "Règlements de formation et facturation",
         "Cloudflare",
+        "Backblaze",
+        "Sauvegardes des fichiers",
         "Bunny.net",
         "Sentry",
     ):
