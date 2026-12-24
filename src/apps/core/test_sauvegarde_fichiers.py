@@ -72,7 +72,8 @@ class FauxR2:
         return {**objet, "ContentLength": len(objet["contenu"])}
 
     def get_object(self, *, Bucket, Key):  # noqa: N803
-        return {"Body": io.BytesIO(self._lire(Bucket, Key)["contenu"])}
+        objet = self._lire(Bucket, Key)
+        return {**objet, "Body": io.BytesIO(objet["contenu"]), "ContentLength": len(objet["contenu"])}
 
     def put_object(self, *, Bucket, Key, Body, ContentType):  # noqa: N803
         self.poser(Bucket, Key, Body, genre=ContentType)
@@ -163,6 +164,28 @@ class TestCeQuiEstCopie:
 
         sauvegarde.restaurer(premier, SITE, ecraser=True, autoriser_production=True)
         assert r2.buckets[SITE]["documents/releve.pdf"]["contenu"] == b"releve v1"
+
+    def test_un_fichier_ecrase_pendant_sa_copie_garde_la_bonne_empreinte(self, r2, sauvegarde, monkeypatch):
+        """Même taille, autre contenu : seule l'empreinte distingue les versions."""
+
+        def puis_ecraser(lecture):
+            def lire(*args, **kwargs):
+                reponse = lecture(*args, **kwargs)
+                if {SITE, "documents/releve.pdf"} <= {*args, *kwargs.values()}:
+                    r2.poser(SITE, "documents/releve.pdf", b"releve v2")
+                return reponse
+
+            return lire
+
+        for methode in ("head_object", "get_object", "download_file"):
+            monkeypatch.setattr(r2, methode, puis_ecraser(getattr(r2, methode)))
+
+        sauvegarde.sauvegarder()
+
+        copies = {cle: o["contenu"] for cle, o in r2.buckets[COPIE].items() if cle.startswith("media/objets/")}
+        assert len(copies) == 2
+        for cle, contenu in copies.items():
+            assert cle.split("/")[2] == hashlib.md5(contenu, usedforsecurity=False).hexdigest()
 
     def test_un_bucket_vide_est_une_anomalie_pas_une_sauvegarde(self, r2, sauvegarde):
         r2.buckets[SITE].clear()

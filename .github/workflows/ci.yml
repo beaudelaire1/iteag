@@ -159,7 +159,8 @@ jobs:
       BUNNY_ZONE_DIFFUSION: https://video.example.invalid
       BUNNY_CLE_SIGNATURE: ci-video-secret
       BUNNY_STREAM_LIBRARY_ID: "12345"
-      BUNNY_STREAM_API_KEY: ci-bunny-api-key
+      # Factice, mais au format d'une vraie clé : le contrat le vérifie.
+      BUNNY_STREAM_API_KEY: 00000000-0000-0000-000000000000-0000-0000
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6

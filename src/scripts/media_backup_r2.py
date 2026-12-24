@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import random
+import shutil
 import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -109,18 +110,24 @@ def _cle_archive(cle: str, etag: str) -> str:
 
 
 def _copier(medias, depot, cle: str, dossier: Path) -> dict | None:
-    """Copie la version courante d'un fichier. None s'il vient d'être supprimé."""
+    """Copie la version courante d'un fichier. None s'il vient d'être supprimé.
+
+    Contenu et empreinte viennent d'une seule et même réponse. Demandés l'un
+    après l'autre, un fichier écrasé entre les deux par un autre de même taille
+    serait rangé sous l'empreinte de l'ancien, sans que rien ne le signale.
+    """
     temporaire = dossier / "objet"
     try:
-        tete = medias.head_object(Bucket=bucket_medias(), Key=cle)
-        medias.download_file(bucket_medias(), cle, str(temporaire))
+        tete = medias.get_object(Bucket=bucket_medias(), Key=cle)
+        with tete["Body"] as corps, temporaire.open("wb") as sortie:
+            shutil.copyfileobj(corps, sortie, 1024 * 1024)
     except Exception as erreur:
         if _absent(erreur):
             return None
         raise
     taille = int(tete["ContentLength"])
     if temporaire.stat().st_size != taille:
-        raise RuntimeError(f"Fichier modifié pendant sa copie : {cle}")
+        raise RuntimeError(f"Téléchargement incomplet : {cle}")
     archive = _cle_archive(cle, tete["ETag"])
     depot.upload_file(
         str(temporaire),
