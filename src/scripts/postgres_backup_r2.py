@@ -99,7 +99,7 @@ def _executer(commande: list[str], *, capture: bool = False) -> subprocess.Compl
     )
 
 
-def _dump(chemin: Path) -> None:
+def dumper(chemin: Path) -> None:
     pg = _postgres()
     commande = [
         "pg_dump",
@@ -213,7 +213,7 @@ def sauvegarder() -> None:
     with tempfile.TemporaryDirectory(prefix="iteag-backup-") as dossier:
         archive = Path(dossier) / "iteag.dump"
         print("Sauvegarde PostgreSQL : création du dump…")
-        _dump(archive)
+        dumper(archive)
         empreinte = _sha256(archive)
         taille = archive.stat().st_size
 
@@ -257,58 +257,65 @@ def _telecharger_verifier(client, cle: str, destination: Path) -> None:
         raise RuntimeError("L'empreinte SHA-256 du dump téléchargé ne correspond pas à celle stockée sur R2.")
 
 
-def restaurer(cle: str | None, cible: str, supprimer_apres: bool, autoriser_production: bool) -> None:
-    pg = _postgres()
-    if cible == pg["database"] and not autoriser_production:
+def refuser_base_en_service(cible: str, autoriser_production: bool) -> None:
+    if cible == _postgres()["database"] and not autoriser_production:
         raise RuntimeError(
             "Refus de restaurer par-dessus la base de production. Utilisez une base temporaire, "
             "ou --allow-production lors d'une procédure de reprise explicitement décidée."
         )
 
+
+def restaurer(cle: str | None, cible: str, supprimer_apres: bool, autoriser_production: bool) -> None:
+    refuser_base_en_service(cible, autoriser_production)
     client = _r2()
     cle = cle or _dernier_objet(client)["Key"]
     with tempfile.TemporaryDirectory(prefix="iteag-restore-") as dossier:
         archive = Path(dossier) / "restauration.dump"
         print(f"Téléchargement et vérification : {cle}…")
         _telecharger_verifier(client, cle, archive)
+        restaurer_archive(archive, cible, supprimer_apres)
 
-        base = ["--host", pg["host"], "--port", pg["port"], "--username", pg["user"]]
-        _executer(["dropdb", *base, "--if-exists", cible])
-        _executer(["createdb", *base, cible])
-        try:
-            _executer(
-                [
-                    "pg_restore",
-                    *base,
-                    "--dbname",
-                    cible,
-                    "--no-owner",
-                    "--no-acl",
-                    "--exit-on-error",
-                    str(archive),
-                ]
-            )
-            resultat = _executer(
-                [
-                    "psql",
-                    *base,
-                    "--dbname",
-                    cible,
-                    "--tuples-only",
-                    "--no-align",
-                    "--command",
-                    "SELECT count(*) FROM django_migrations;",
-                ],
-                capture=True,
-            )
-            migrations = resultat.stdout.strip()
-            if not migrations.isdigit() or int(migrations) <= 0:
-                raise RuntimeError("La restauration ne contient pas de table django_migrations exploitable.")
-            print(f"OK — restauration validée dans {cible} ({migrations} migrations enregistrées).")
-        finally:
-            if supprimer_apres and cible != pg["database"]:
-                _executer(["dropdb", *base, "--if-exists", "--force", cible])
-                print(f"Base temporaire supprimée : {cible}.")
+
+def restaurer_archive(archive: Path, cible: str, supprimer_apres: bool) -> None:
+    """Recrée la base cible depuis un dump local, puis prouve qu'elle est lisible."""
+    pg = _postgres()
+    base = ["--host", pg["host"], "--port", pg["port"], "--username", pg["user"]]
+    _executer(["dropdb", *base, "--if-exists", cible])
+    _executer(["createdb", *base, cible])
+    try:
+        _executer(
+            [
+                "pg_restore",
+                *base,
+                "--dbname",
+                cible,
+                "--no-owner",
+                "--no-acl",
+                "--exit-on-error",
+                str(archive),
+            ]
+        )
+        resultat = _executer(
+            [
+                "psql",
+                *base,
+                "--dbname",
+                cible,
+                "--tuples-only",
+                "--no-align",
+                "--command",
+                "SELECT count(*) FROM django_migrations;",
+            ],
+            capture=True,
+        )
+        migrations = resultat.stdout.strip()
+        if not migrations.isdigit() or int(migrations) <= 0:
+            raise RuntimeError("La restauration ne contient pas de table django_migrations exploitable.")
+        print(f"OK — restauration validée dans {cible} ({migrations} migrations enregistrées).")
+    finally:
+        if supprimer_apres and cible != pg["database"]:
+            _executer(["dropdb", *base, "--if-exists", "--force", cible])
+            print(f"Base temporaire supprimée : {cible}.")
 
 
 def main() -> int:

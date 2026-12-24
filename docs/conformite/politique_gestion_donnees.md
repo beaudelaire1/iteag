@@ -63,7 +63,7 @@ La durée de conservation est définie par traitement dans `registre_traitements
 - journal de sécurité et d'audit : 12 mois ;
 - messages de contact : 12 mois après le dernier échange utile ;
 - pièces comptables : 10 ans lorsque l'obligation correspondante s'applique ;
-- sauvegardes : rotation technique d'environ 35 jours pour les quotidiennes et 400 jours pour les archives mensuelles.
+- sauvegardes : rotation technique d'environ 35 jours pour les quotidiennes et 400 jours pour les archives mensuelles ; copie externe chiffrée des fichiers, une fois activée, au plus 80 jours.
 
 Une durée plus longue n'est admise que lorsqu'une obligation, un contentieux, un incident de sécurité ou une preuve nécessaire la justifie. Dans ce cas, les données concernées passent en archivage intermédiaire avec accès réduit.
 

@@ -276,13 +276,18 @@ def test_les_deux_buckets_doivent_etre_distincts(sauvegarde, monkeypatch):
 class TestLePlanificateur:
     @pytest.fixture
     def planificateur(self, alerte, monkeypatch):
+        _charger("alerte_healthchecks")
         module = _charger("postgres_backup_scheduler")
-        module.journal = []
+        module.journal, module.pointages = [], []
         module.maintenant = datetime(2026, 12, 23, 3, 0, 1, tzinfo=UTC)  # un mercredi
         monkeypatch.setenv("BACKUP_TIMEZONE", "UTC")
         monkeypatch.setattr(module, "_maintenant", lambda: module.maintenant)
         monkeypatch.setattr(module, "signaler", lambda message: module.journal.append("alerte"))
         monkeypatch.setattr(module, "pointer", lambda statut, _id=None: module.journal.append(statut) or "id")
+
+        monkeypatch.setattr(
+            module, "pointer_etape", lambda controle, reussie: module.pointages.append((controle, reussie))
+        )
 
         def dormir(secondes):
             module.maintenant += timedelta(seconds=secondes)
@@ -312,7 +317,7 @@ class TestLePlanificateur:
 
     def test_le_dimanche_eprouve_aussi_la_restauration(self, planificateur):
         dimanche = planificateur.maintenant + timedelta(days=4)
-        nom, commande = planificateur._etapes(dimanche)[-1]
+        nom, commande, _ = planificateur._etapes(dimanche)[-1]
         assert nom == "test de restauration"
         # Jamais la base en service, et rien ne reste derrière.
         assert commande[commande.index("--target-db") + 1] == "iteag_restore_test"
@@ -326,6 +331,21 @@ class TestLePlanificateur:
         planificateur._passage()
         assert lances == ["postgres_backup_r2.py", "media_backup_r2.py", "media_backup_r2.py"]
         assert planificateur.journal == ["in_progress", "alerte", "error", "ok"]
+        assert planificateur.pointages == [("iteag-base", True), ("iteag-fichiers", False), ("iteag-fichiers", True)]
+
+    def test_la_copie_externe_est_inactive_sans_ses_cles(self, planificateur):
+        assert [etape.controle for etape in planificateur._etapes(planificateur.maintenant)] == [
+            "iteag-base",
+            "iteag-fichiers",
+        ]
+
+    def test_une_seule_cle_saisie_suffit_a_l_activer(self, planificateur, monkeypatch):
+        """Une saisie incomplète doit échouer et alerter, pas laisser croire à une copie."""
+        monkeypatch.setenv("BACKUP_EXTERNE_BUCKET", "copies")
+        assert [etape.controle for etape in planificateur._etapes(planificateur.maintenant)][2:] == [
+            "iteag-externe-base",
+            "iteag-externe-fichiers",
+        ]
 
     def test_une_panne_durable_ne_bloque_pas_la_nuit_suivante(self, planificateur, monkeypatch):
         self._resultats(planificateur, monkeypatch, lambda script, _: script == "media_backup_r2.py")

@@ -45,6 +45,8 @@ explicit-preview-rules = true
 # son propre script avec des listes d'arguments entièrement contrôlées, jamais
 # avec une commande reçue d'un utilisateur ni avec shell=True.
 "scripts/postgres_backup_*.py" = ["S404", "S603", "S607"]
+"scripts/copie_externe.py" = ["S404", "S603", "S607"]
+"scripts/eprouver_image_sauvegarde.py" = ["S404", "S603", "S607"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["apps", "config"]
