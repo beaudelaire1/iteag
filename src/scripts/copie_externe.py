@@ -26,7 +26,9 @@ une règle d'expiration ne sait pas qu'un fichier ancien est encore en service.
 Leurs noms, qui peuvent porter une identité, ne figurent que dans le manifeste.
 
 La copie doit rester gratuite : un envoi qui dépasserait l'espace offert (10 Go)
-est refusé avant de partir, et une alerte prévient dès 80 %.
+est refusé avant de partir, et une alerte prévient dès 80 %. L'offre limite aussi
+les lectures à 2 500 par jour : les envois en nombre se contrôlent par la liste
+du bucket, non fichier par fichier.
 
 Sous-commandes : `base`, `fichiers`, `status`, `verify`, `restore-base`,
 `restore-fichiers`. Aucun secret n'est affiché dans les journaux.
@@ -42,6 +44,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -142,8 +145,8 @@ def dechiffrer(source: Path, destination: Path, cle_privee: str) -> None:
 # ── Écriture ──
 
 
-def _deposer(depot, clair: Path, cle: str, *, genre: str = "application/octet-stream") -> None:
-    """Chiffre, envoie sous verrou, puis contrôle la taille et le verrou de la copie."""
+def _deposer(depot, clair: Path, cle: str, *, genre: str = "application/octet-stream", relire: bool = True) -> int:
+    """Chiffre, envoie sous verrou, puis contrôle la copie. Retourne sa taille."""
     chiffre = clair.with_name(f"{clair.name}.age")
     chiffrer(clair, chiffre)
     with chiffre.open("rb") as fichier:
@@ -160,11 +163,14 @@ def _deposer(depot, clair: Path, cle: str, *, genre: str = "application/octet-st
             ObjectLockMode="COMPLIANCE",
             ObjectLockRetainUntilDate=datetime.now(UTC) + timedelta(days=VERROU_JOURS),
         )
-    tete = depot.head_object(Bucket=_bucket(), Key=cle)
-    if int(tete["ContentLength"]) != chiffre.stat().st_size:
-        raise RuntimeError(f"Copie incomplète : {cle}")
-    if tete.get("ObjectLockMode") != "COMPLIANCE":
-        raise RuntimeError(f"Copie sans verrou : {cle}. Activer « Object lock » sur le bucket.")
+    taille = chiffre.stat().st_size
+    if relire:
+        tete = depot.head_object(Bucket=_bucket(), Key=cle)
+        if int(tete["ContentLength"]) != taille:
+            raise RuntimeError(f"Copie incomplète : {cle}")
+        if tete.get("ObjectLockMode") != "COMPLIANCE":
+            raise RuntimeError(f"Copie sans verrou : {cle}. Activer « Object lock » sur le bucket.")
+    return taille
 
 
 def _controler_place(depot, a_envoyer: int) -> None:
@@ -230,7 +236,7 @@ def sauvegarder_fichiers() -> None:
     _controler_place(
         depot, sum(objet["Size"] for objet in objets if archive_de(objet["Key"], objet["ETag"]) not in presentes)
     )
-    lignes, copies = [], 0
+    lignes, tailles = [], {}
     with tempfile.TemporaryDirectory(prefix="iteag-externe-") as dossier:
         clair = Path(dossier) / "objet"
         for objet in objets:
@@ -240,11 +246,18 @@ def sauvegarder_fichiers() -> None:
                 if tete is None:
                     continue
                 archive = archive_de(objet["Key"], tete["ETag"])
-                _deposer(depot, clair, archive, genre=tete.get("ContentType") or "application/octet-stream")
-                copies += 1
-                if copies % 200 == 0:
-                    print(f"  {copies} fichiers copiés…", flush=True)
+                genre = tete.get("ContentType") or "application/octet-stream"
+                # Le premier envoi prouve le verrou ; la liste contrôlera les autres.
+                tailles[archive] = _deposer(depot, clair, archive, genre=genre, relire=not tailles)
+                if len(tailles) % 200 == 0:
+                    print(f"  {len(tailles)} fichiers copiés…", flush=True)
             lignes.append({"cle": objet["Key"], "archive": archive})
+
+        if tailles:
+            recues = {objet["Key"]: objet["Size"] for objet in medias_r2.lister(depot, _bucket(), serie)}
+            incompletes = [archive for archive, taille in tailles.items() if recues.get(archive) != taille]
+            if incompletes:
+                raise RuntimeError(f"{len(incompletes)} copie(s) incomplète(s), dont {incompletes[0]}")
 
         manifeste = Path(dossier) / "manifeste.json"
         manifeste.write_text(
@@ -253,7 +266,7 @@ def sauvegarder_fichiers() -> None:
         cle_manifeste = f"{MANIFESTES}{maintenant:%Y%m%dT%H%M%SZ}.json.age"
         _deposer(depot, manifeste, cle_manifeste, genre="application/json")
     _controler_expiration(depot, OBJETS, MANIFESTES)
-    print(f"OK — copie externe des fichiers : {len(lignes)} au manifeste, {copies} nouvelle(s).", flush=True)
+    print(f"OK — copie externe des fichiers : {len(lignes)} au manifeste, {len(tailles)} nouvelle(s).", flush=True)
 
 
 # ── Lecture ──
@@ -280,9 +293,12 @@ def statut(age_max: int) -> None:
 def _recuperer(depot, cle: str, destination: Path, cle_privee: str) -> str:
     """Télécharge et déchiffre une copie. Retourne son type de contenu d'origine."""
     chiffre = destination.with_name(f"{destination.name}.age")
-    depot.download_file(_bucket(), cle, str(chiffre))
+    # Une seule lecture par copie : l'offre gratuite les compte.
+    reponse = depot.get_object(Bucket=_bucket(), Key=cle)
+    with reponse["Body"] as corps, chiffre.open("wb") as sortie:
+        shutil.copyfileobj(corps, sortie, 1024 * 1024)
     dechiffrer(chiffre, destination, cle_privee)
-    return depot.head_object(Bucket=_bucket(), Key=cle).get("Metadata", {}).get("type") or "application/octet-stream"
+    return reponse.get("Metadata", {}).get("type") or "application/octet-stream"
 
 
 def _manifeste(depot, cle: str | None, dossier: Path, cle_privee: str) -> tuple[str, list[dict]]:

@@ -25,19 +25,29 @@ class FauxFournisseur(FauxR2):
     """Exige l'empreinte de l'envoi et n'offre aucune suppression."""
 
     verrou_actif = True
+    tronquer = None
 
     def __init__(self):
         super().__init__()
+        self.lectures = 0
         self.buckets[EXTERNE] = {}
 
     def put_object(self, *, Bucket, Key, Body, ContentMD5, Metadata, ObjectLockMode, **options):  # noqa: N803
         contenu = Body.read()
         assert base64.b64decode(ContentMD5) == hashlib.md5(contenu, usedforsecurity=False).digest()
         self.envois += 1
-        self.poser(Bucket, Key, contenu, metadonnees=Metadata)
+        self.poser(Bucket, Key, contenu[:-1] if self.envois == self.tronquer else contenu, metadonnees=Metadata)
         if self.verrou_actif:
             self.buckets[Bucket][Key]["ObjectLockMode"] = ObjectLockMode
         self.buckets[Bucket][Key]["fin_verrou"] = options["ObjectLockRetainUntilDate"]
+
+    def head_object(self, *, Bucket, Key):  # noqa: N803
+        self.lectures += Bucket == EXTERNE
+        return super().head_object(Bucket=Bucket, Key=Key)
+
+    def get_object(self, *, Bucket, Key):  # noqa: N803
+        self.lectures += Bucket == EXTERNE
+        return super().get_object(Bucket=Bucket, Key=Key)
 
     def paginate(self, **options):
         for page in super().paginate(**options):
@@ -215,6 +225,34 @@ class TestLaGratuite:
         assert externe.alertes == []
         with pytest.raises(RuntimeError, match="10 Go"):
             externe._controler_place(depot, 11 * 10**9)
+
+
+class TestLesLecturesComptees:
+    """L'offre gratuite s'arrête à 2 500 lectures par jour, pour 2 600 fichiers."""
+
+    @pytest.fixture
+    def cinquante(self, depot):
+        for numero in range(48):
+            depot.poser(SITE, f"lms/{numero}.pdf", f"copie {numero}".encode())
+        return depot
+
+    def test_une_copie_complete_ne_relit_pas_chaque_fichier(self, cinquante, externe):
+        externe.sauvegarder_fichiers()
+        assert cinquante.envois == 51
+        assert cinquante.lectures == 2  # le premier fichier et le manifeste
+
+    def test_une_restauration_lit_chaque_copie_une_seule_fois(self, cinquante, externe):
+        externe.sauvegarder_fichiers()
+        cinquante.buckets[SITE].clear()
+        cinquante.lectures = 0
+        externe.restaurer_fichiers(None, SITE, False, True, PRIVEE)
+        assert cinquante.lectures == 51
+
+    def test_une_copie_tronquee_est_vue_sans_etre_relue(self, cinquante, externe):
+        cinquante.tronquer = 7
+        with pytest.raises(RuntimeError, match="1 copie"):
+            externe.sauvegarder_fichiers()
+        assert _cles(cinquante, "fichiers/manifestes/") == []
 
 
 class TestLePointDAcces:
