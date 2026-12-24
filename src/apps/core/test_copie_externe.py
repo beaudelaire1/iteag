@@ -337,6 +337,12 @@ class TestLesCles:
         assert PRIVEE not in lances[1][0]
         assert lances[1][1]["input"] == PRIVEE.encode()
 
+    def test_un_chiffrement_refuse_dit_pourquoi(self, externe, monkeypatch):
+        refus = type("Resultat", (), {"returncode": 1, "stderr": "malformed recipient\n"})
+        monkeypatch.setattr(externe.subprocess, "run", lambda *_args, **_options: refus)
+        with pytest.raises(RuntimeError, match="malformed recipient"):
+            externe.vrais[0](Path("clair"), Path("chiffre"))
+
     def test_elle_se_lit_dans_la_sortie_complete_de_age_keygen(self, externe, monkeypatch):
         monkeypatch.setattr(sys, "stdin", io.StringIO(f"# created: hier\n# public key: {PUBLIQUE}\n{PRIVEE}\n"))
         assert externe.lire_cle_privee() == PRIVEE

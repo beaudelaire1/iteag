@@ -131,8 +131,10 @@ def lire_cle_privee() -> str:
 
 def chiffrer(source: Path, destination: Path) -> None:
     commande = ["age", "--encrypt", "--recipient", _cle_publique(), "--output", str(destination), str(source)]
-    if subprocess.run(commande, check=False).returncode != 0:
-        raise RuntimeError("Le chiffrement a échoué.")
+    # « age » répète un avertissement à chaque fichier : il noierait une vraie erreur.
+    resultat = subprocess.run(commande, check=False, capture_output=True, text=True)
+    if resultat.returncode != 0:
+        raise RuntimeError(f"Le chiffrement a échoué : {resultat.stderr.strip()}")
 
 
 def dechiffrer(source: Path, destination: Path, cle_privee: str) -> None:
