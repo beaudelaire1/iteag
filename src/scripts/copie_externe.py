@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Troisième copie, chiffrée, chez un second fournisseur (Scaleway).
+"""Troisième copie, chiffrée, chez un second fournisseur (Backblaze B2).
 
 La règle 3-2-1 : trois copies, deux supports, une hors du premier fournisseur.
 Celle-ci doit survivre à la perte du compte Cloudflare comme à celle du serveur.
 Elle ne passe donc pas par la sauvegarde R2 : la base est lue dans PostgreSQL,
 les fichiers dans le bucket du site.
 
-Le serveur peut écrire, jamais effacer ni relire :
+Le serveur peut écrire, jamais détruire ni relire :
 
-- sa clé d'accès n'a pas le droit de suppression, et chaque objet est posé sous
-  un verrou de 30 jours que personne ne peut lever, propriétaire compris ;
+- sa clé d'accès n'a pas le droit d'effacer une version, et chaque objet est posé
+  sous un verrou de 30 jours que personne ne peut lever, propriétaire compris ;
 - il ne détient que la clé publique de chiffrement. La clé privée est gardée
   hors ligne et n'est saisie que pour une vérification ou une restauration.
 
@@ -24,6 +24,9 @@ règles portées par préfixe (voir docs/exploitation/copie-externe.md) :
 Les fichiers sont recopiés en entier chaque mois, puis seulement s'ils changent :
 une règle d'expiration ne sait pas qu'un fichier ancien est encore en service.
 Leurs noms, qui peuvent porter une identité, ne figurent que dans le manifeste.
+
+La copie doit rester gratuite : un envoi qui dépasserait l'espace offert (10 Go)
+est refusé avant de partir, et une alerte prévient dès 80 %.
 
 Sous-commandes : `base`, `fichiers`, `status`, `verify`, `restore-base`,
 `restore-fichiers`. Aucun secret n'est affiché dans les journaux.
@@ -54,20 +57,38 @@ QUOTIDIEN, MENSUEL = "base/quotidien/", "base/mensuel/"
 OBJETS, MANIFESTES = "fichiers/objets/", "fichiers/manifestes/"
 # Une semaine de marge sur les règles d'expiration du bucket.
 EXPIRATION_JOURS = {QUOTIDIEN: 35 + 7, MENSUEL: 400 + 7, OBJETS: 70 + 7, MANIFESTES: 70 + 7}
+PLAFOND_GO, SEUIL_ALERTE = 10, 0.8
 
 
 def client_externe():
     import boto3
     from botocore.client import Config
 
+    adresse, region = _point_d_acces()
     return boto3.client(
         "s3",
-        endpoint_url=os.environ.get("BACKUP_EXTERNE_ENDPOINT_URL") or "https://s3.fr-par.scw.cloud",
-        region_name=os.environ.get("BACKUP_EXTERNE_REGION") or "fr-par",
+        endpoint_url=adresse,
+        region_name=region,
         aws_access_key_id=_obligatoire("BACKUP_EXTERNE_ACCESS_KEY_ID"),
         aws_secret_access_key=_obligatoire("BACKUP_EXTERNE_SECRET_ACCESS_KEY"),
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            # Backblaze refuse les sommes de contrôle que boto3 ajoute d'office ;
+            # l'intégrité est assurée par ContentMD5, puis par « age » à la lecture.
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
     )
+
+
+def _point_d_acces() -> tuple[str, str]:
+    """Adresse et région. La console affiche l'adresse sans « https:// » : les deux sont admises."""
+    hote = _obligatoire("BACKUP_EXTERNE_ENDPOINT_URL").removeprefix("https://").rstrip("/")
+    region = re.fullmatch(r"s3\.([a-z0-9-]+)\.[a-z0-9.-]+", hote)
+    if not region:
+        raise RuntimeError("BACKUP_EXTERNE_ENDPOINT_URL doit ressembler à s3.<région>.backblazeb2.com.")
+    return f"https://{hote}", region.group(1)
 
 
 def _obligatoire(nom: str) -> str:
@@ -146,6 +167,19 @@ def _deposer(depot, clair: Path, cle: str, *, genre: str = "application/octet-st
         raise RuntimeError(f"Copie sans verrou : {cle}. Activer « Object lock » sur le bucket.")
 
 
+def _controler_place(depot, a_envoyer: int) -> None:
+    """Refuse un envoi qui sortirait de l'offre gratuite. Les versions masquées comptent aussi."""
+    plafond = float(os.environ.get("BACKUP_EXTERNE_PLAFOND_GO") or PLAFOND_GO)
+    pages = depot.get_paginator("list_object_versions").paginate(Bucket=_bucket())
+    occupe = sum(version["Size"] for page in pages for version in page.get("Versions", []))
+    total = (occupe + a_envoyer) / 10**9
+    if total > plafond:
+        raise RuntimeError(f"Copie externe refusée : {total:.1f} Go dépasseraient le plafond de {plafond:g} Go.")
+    print(f"Espace externe : {total:.2f} Go sur {plafond:g}.", flush=True)
+    if total > plafond * SEUIL_ALERTE:
+        signaler(f"Copie externe : {total:.1f} Go occupés sur {plafond:g} Go gratuits", niveau="warning")
+
+
 def _controler_expiration(depot, *prefixes: str) -> None:
     """Sans règle d'expiration, des données personnelles seraient gardées sans fin."""
     maintenant = datetime.now(UTC)
@@ -166,8 +200,10 @@ def sauvegarder_base() -> None:
     with tempfile.TemporaryDirectory(prefix="iteag-externe-") as dossier:
         dump = Path(dossier) / "iteag.dump"
         postgres.dumper(dump)
+        archiver = not medias_r2.lister(depot, _bucket(), mensuelle)
+        _controler_place(depot, dump.stat().st_size * (2 if archiver else 1))
         _deposer(depot, dump, quotidienne)
-        if not medias_r2.lister(depot, _bucket(), mensuelle):
+        if archiver:
             _deposer(depot, dump, mensuelle)
     _controler_expiration(depot, QUOTIDIEN, MENSUEL)
     print(f"OK — copie externe de la base : {quotidienne}", flush=True)
@@ -191,6 +227,9 @@ def sauvegarder_fichiers() -> None:
         version = etag.strip('"') + "/" + cle
         return f"{serie}{hashlib.sha256(version.encode()).hexdigest()}.age"
 
+    _controler_place(
+        depot, sum(objet["Size"] for objet in objets if archive_de(objet["Key"], objet["ETag"]) not in presentes)
+    )
     lignes, copies = [], 0
     with tempfile.TemporaryDirectory(prefix="iteag-externe-") as dossier:
         clair = Path(dossier) / "objet"

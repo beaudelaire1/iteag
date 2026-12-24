@@ -21,7 +21,7 @@ EXTERNE = "externe"
 PUBLIQUE, PRIVEE = "age1essai", "AGE-SECRET-KEY-1ESSAI"
 
 
-class FauxScaleway(FauxR2):
+class FauxFournisseur(FauxR2):
     """Exige l'empreinte de l'envoi et n'offre aucune suppression."""
 
     verrou_actif = True
@@ -39,13 +39,17 @@ class FauxScaleway(FauxR2):
             self.buckets[Bucket][Key]["ObjectLockMode"] = ObjectLockMode
         self.buckets[Bucket][Key]["fin_verrou"] = options["ObjectLockRetainUntilDate"]
 
+    def paginate(self, **options):
+        for page in super().paginate(**options):
+            yield {**page, "Versions": page["Contents"]}
+
     def delete_objects(self, **_options):
         raise AssertionError("La clé du serveur n'a pas le droit d'effacer.")
 
 
 @pytest.fixture
 def depot(monkeypatch):
-    faux = FauxScaleway()
+    faux = FauxFournisseur()
     faux.poser(SITE, "candidatures/identite/cni-dupont.pdf", b"identite")
     faux.poser(SITE, "documents/releve.pdf", b"releve v1", genre="application/x-releve")
     monkeypatch.setenv("AWS_STORAGE_BUCKET_NAME", SITE)
@@ -183,6 +187,49 @@ class TestLesFichiers:
         depot.vieillir(EXTERNE, 120)
         externe.sauvegarder_fichiers()
         assert any("fichiers/objets/" in alerte for alerte in externe.alertes)
+
+
+class TestLaGratuite:
+    @pytest.mark.parametrize("etape", ["sauvegarder_base", "sauvegarder_fichiers"])
+    def test_rien_ne_part_au_dela_du_plafond(self, depot, externe, monkeypatch, etape):
+        monkeypatch.setenv("BACKUP_EXTERNE_PLAFOND_GO", "0.00000001")  # 10 octets
+        with pytest.raises(RuntimeError, match="plafond"):
+            getattr(externe, etape)()
+        assert depot.envois == 0
+
+    def test_ce_qui_est_deja_copie_ne_compte_qu_une_fois(self, depot, externe, monkeypatch):
+        externe.sauvegarder_fichiers()
+        occupe = sum(len(o["contenu"]) for o in depot.buckets[EXTERNE].values())
+        monkeypatch.setenv("BACKUP_EXTERNE_PLAFOND_GO", str((occupe + 1) / 10**9))
+        externe.sauvegarder_fichiers()
+
+    def test_une_alerte_previent_avant_le_plafond(self, depot, externe, monkeypatch):
+        envoi = 2 * len(b"dump de la base")
+        monkeypatch.setenv("BACKUP_EXTERNE_PLAFOND_GO", str(envoi * 1.1 / 10**9))
+        externe.sauvegarder_base()
+        assert any("gratuits" in alerte for alerte in externe.alertes)
+
+    def test_dix_gigaoctets_par_defaut(self, depot, externe, monkeypatch):
+        monkeypatch.delenv("BACKUP_EXTERNE_PLAFOND_GO", raising=False)
+        externe._controler_place(depot, 7 * 10**9)
+        assert externe.alertes == []
+        with pytest.raises(RuntimeError, match="10 Go"):
+            externe._controler_place(depot, 11 * 10**9)
+
+
+class TestLePointDAcces:
+    @pytest.mark.parametrize(
+        "saisie", ["s3.eu-central-003.backblazeb2.com", "https://s3.eu-central-003.backblazeb2.com/"]
+    )
+    def test_la_region_se_lit_dans_l_adresse(self, externe, monkeypatch, saisie):
+        monkeypatch.setenv("BACKUP_EXTERNE_ENDPOINT_URL", saisie)
+        assert externe._point_d_acces() == ("https://s3.eu-central-003.backblazeb2.com", "eu-central-003")
+
+    @pytest.mark.parametrize("saisie", ["", "http://s3.eu-central-003.backblazeb2.com", "backblaze.com/b2"])
+    def test_une_adresse_fausse_est_refusee(self, externe, monkeypatch, saisie):
+        monkeypatch.setenv("BACKUP_EXTERNE_ENDPOINT_URL", saisie)
+        with pytest.raises(RuntimeError, match="ENDPOINT_URL"):
+            externe._point_d_acces()
 
 
 class TestLaReprise:

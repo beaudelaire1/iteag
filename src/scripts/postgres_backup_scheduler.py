@@ -73,7 +73,7 @@ def _prochaine_execution() -> datetime:
 
 def _copie_externe_active() -> bool:
     """Une seule clé renseignée suffit : une saisie incomplète doit échouer, pas se taire."""
-    variables = ("BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "CLE_PUBLIQUE")
+    variables = ("ENDPOINT_URL", "BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "CLE_PUBLIQUE")
     return any(os.environ.get(f"BACKUP_EXTERNE_{nom}", "").strip() for nom in variables)
 
 

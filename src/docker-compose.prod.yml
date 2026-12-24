@@ -198,12 +198,13 @@ services:
       # Troisième copie, chiffrée, chez un second fournisseur. Vides, ces
       # variables la laissent inactive ; à moitié remplies, elles alertent.
       # Voir docs/exploitation/copie-externe.md.
-      BACKUP_EXTERNE_ENDPOINT_URL: ${BACKUP_EXTERNE_ENDPOINT_URL:-https://s3.fr-par.scw.cloud}
-      BACKUP_EXTERNE_REGION: ${BACKUP_EXTERNE_REGION:-fr-par}
+      BACKUP_EXTERNE_ENDPOINT_URL: ${BACKUP_EXTERNE_ENDPOINT_URL:-}
       BACKUP_EXTERNE_BUCKET: ${BACKUP_EXTERNE_BUCKET:-}
       BACKUP_EXTERNE_ACCESS_KEY_ID: ${BACKUP_EXTERNE_ACCESS_KEY_ID:-}
       BACKUP_EXTERNE_SECRET_ACCESS_KEY: ${BACKUP_EXTERNE_SECRET_ACCESS_KEY:-}
       BACKUP_EXTERNE_CLE_PUBLIQUE: ${BACKUP_EXTERNE_CLE_PUBLIQUE:-}
+      # Au-delà, l'envoi est refusé : la copie ne doit rien coûter.
+      BACKUP_EXTERNE_PLAFOND_GO: ${BACKUP_EXTERNE_PLAFOND_GO:-10}
 
       # Échec, ou absence du passage quotidien : l'alerte part par Sentry et,
       # étape par étape, par Healthchecks.io si sa clé est renseignée.
